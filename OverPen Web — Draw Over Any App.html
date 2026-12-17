@@ -1,0 +1,2865 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>OverPen Web — Draw Over Any App</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --op-accent: #38bdf8;
+      --op-accent-soft: rgba(56, 189, 248, 0.16);
+      --op-accent-text: #0b1220;
+      --op-surface: #111827;
+      --op-surface-2: #1f2937;
+      --op-border: rgba(255, 255, 255, 0.12);
+      --op-text: #f3f4f6;
+      --op-muted: #9ca3af;
+      --op-page-bg: #0f172a;
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background: var(--op-page-bg);
+      color: var(--op-text);
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    #viewport {
+      position: fixed;
+      inset: 0;
+      overflow: hidden;
+      touch-action: none;
+      background: var(--op-page-bg);
+    }
+
+    #world {
+      position: absolute;
+      inset: 0;
+      transform-origin: 0 0;
+      will-change: transform;
+    }
+
+    /* Backdrop layers inside #world */
+    #paperBackdrop {
+      position: absolute;
+      inset: -1500px;
+      background: #ffffff;
+      transition: background-color 220ms ease;
+    }
+
+    #demoAppLayer {
+      position: absolute;
+      inset: 0;
+      overflow-y: auto;
+      touch-action: pan-y;
+      -webkit-overflow-scrolling: touch;
+      padding: 20px 16px 120px;
+      pointer-events: none;
+    }
+    #demoAppLayer.interactive {
+      pointer-events: auto;
+    }
+
+    #uploadedImageBackdrop {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      max-width: 92vw;
+      max-height: 82vh;
+      object-fit: contain;
+      border-radius: 12px;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.28);
+      pointer-events: none;
+      display: none;
+    }
+
+    #screenShareVideo {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      background: #000;
+      z-index: 1;
+      display: none;
+    }
+
+    /* Canvases */
+    #drawCanvas, #fxCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    #drawCanvas { z-index: 10; touch-action: none; cursor: crosshair; }
+    #drawCanvas.use-screen { pointer-events: none; cursor: default; }
+    #drawCanvas.pan-cursor { cursor: grab; }
+    #drawCanvas.pan-cursor:active { cursor: grabbing; }
+    #fxCanvas { z-index: 11; pointer-events: none; }
+
+    /* Toolbar */
+    #toolbar {
+      position: fixed;
+      bottom: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 40;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 6px 8px;
+      border-radius: 20px;
+      background: var(--op-surface);
+      border: 1px solid var(--op-border);
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+      max-width: calc(100vw - 20px);
+      overflow-x: auto;
+      scrollbar-width: none;
+      transition: background-color 180ms ease, opacity 180ms ease, backdrop-filter 180ms ease, transform 220ms ease;
+    }
+    #toolbar::-webkit-scrollbar { display: none; }
+
+    #toolbar.see-through {
+      background: rgba(17, 24, 39, 0.38);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border-color: rgba(255, 255, 255, 0.18);
+    }
+
+    #toolbar.hidden-toolbar {
+      transform: translateX(-50%) translateY(140%);
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .tool-btn {
+      position: relative;
+      display: inline-flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-width: 42px;
+      height: 42px;
+      padding: 0 8px;
+      border-radius: 13px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--op-text);
+      font-size: 10px;
+      font-weight: 500;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background-color 140ms ease, color 140ms ease, transform 100ms ease, border-color 140ms ease;
+    }
+    .tool-btn:hover { background: rgba(255,255,255,0.08); }
+    .tool-btn:active { transform: scale(0.93); }
+    .tool-btn.active {
+      background: var(--op-accent);
+      color: var(--op-accent-text);
+      font-weight: 700;
+      box-shadow: 0 4px 14px var(--op-accent-soft);
+    }
+    .tool-btn.active-soft {
+      background: var(--op-accent-soft);
+      color: var(--op-accent);
+      border-color: var(--op-accent);
+    }
+    .tool-btn svg { width: 18px; height: 18px; }
+    .tool-label {
+      font-size: 9px;
+      line-height: 1;
+      margin-top: 2px;
+      letter-spacing: 0.01em;
+    }
+
+    .divider {
+      width: 1px;
+      height: 24px;
+      background: var(--op-border);
+      margin: 0 2px;
+      flex-shrink: 0;
+    }
+
+    /* Haptic visual pulse */
+    .haptic-pulse {
+      animation: hPulse 160ms ease-out;
+    }
+    @keyframes hPulse {
+      0% { transform: scale(0.92); }
+      60% { transform: scale(1.06); }
+      100% { transform: scale(1); }
+    }
+
+    /* Top compact status bar */
+    #topHud {
+      position: fixed;
+      top: 12px;
+      left: 12px;
+      right: 12px;
+      z-index: 35;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      pointer-events: none;
+    }
+    .hud-pill {
+      pointer-events: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 11px;
+      border-radius: 999px;
+      background: rgba(17, 24, 39, 0.84);
+      border: 1px solid var(--op-border);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      color: var(--op-text);
+      font-size: 12px;
+      font-weight: 500;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.28);
+    }
+    .hud-pill.see-through {
+      background: rgba(17, 24, 39, 0.42);
+    }
+
+    /* Popovers */
+    .popover-panel {
+      position: fixed;
+      bottom: 78px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 45;
+      width: min(360px, calc(100vw - 24px));
+      background: var(--op-surface);
+      border: 1px solid var(--op-border);
+      border-radius: 18px;
+      padding: 14px;
+      box-shadow: 0 24px 60px rgba(0,0,0,0.55);
+      backdrop-filter: blur(16px);
+      display: none;
+    }
+    .popover-panel.open { display: block; animation: popIn 150ms ease-out; }
+    @keyframes popIn {
+      from { opacity: 0; transform: translateX(-50%) translateY(8px) scale(0.97); }
+      to { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
+    }
+
+    /* Slide-over Settings / More Drawer */
+    #drawerBackdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      background: rgba(0,0,0,0.45);
+      backdrop-filter: blur(3px);
+      display: none;
+    }
+    #drawerBackdrop.open { display: block; }
+
+    #moreDrawer {
+      position: fixed;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 55;
+      width: min(380px, 100vw);
+      background: var(--op-surface);
+      border-left: 1px solid var(--op-border);
+      box-shadow: -20px 0 60px rgba(0,0,0,0.5);
+      transform: translateX(102%);
+      transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+      display: flex;
+      flex-direction: column;
+    }
+    #moreDrawer.open { transform: translateX(0); }
+
+    .drawer-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      width: 100%;
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: rgba(255,255,255,0.04);
+      border: 1px solid rgba(255,255,255,0.06);
+      color: var(--op-text);
+      text-align: left;
+      cursor: pointer;
+      transition: background-color 140ms ease, border-color 140ms ease;
+    }
+    .drawer-row:hover { background: rgba(255,255,255,0.08); border-color: var(--op-border); }
+
+    /* Toggle switch */
+    .switch {
+      position: relative;
+      width: 40px;
+      height: 22px;
+      border-radius: 999px;
+      background: #374151;
+      border: none;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background-color 160ms ease;
+    }
+    .switch::after {
+      content: '';
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 18px;
+      height: 18px;
+      border-radius: 999px;
+      background: #fff;
+      transition: transform 160ms ease;
+    }
+    .switch.on { background: var(--op-accent); }
+    .switch.on::after { transform: translateX(18px); }
+
+    /* 8-direction Radial Ring */
+    #radialMenu {
+      position: fixed;
+      inset: 0;
+      z-index: 70;
+      display: none;
+      background: rgba(0,0,0,0.32);
+      backdrop-filter: blur(2px);
+    }
+    #radialMenu.open { display: block; }
+    #radialCenter {
+      position: absolute;
+      width: 228px;
+      height: 228px;
+      transform: translate(-50%, -50%);
+      border-radius: 999px;
+      border: 1px solid var(--op-border);
+      background: rgba(17, 24, 39, 0.78);
+      box-shadow: 0 24px 70px rgba(0,0,0,0.6);
+      backdrop-filter: blur(16px);
+    }
+    .radial-item {
+      position: absolute;
+      width: 46px;
+      height: 46px;
+      margin: -23px 0 0 -23px;
+      border-radius: 999px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: var(--op-surface-2);
+      border: 1px solid var(--op-border);
+      color: var(--op-text);
+      font-size: 9px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 120ms ease, background-color 120ms ease, color 120ms ease;
+    }
+    .radial-item:hover, .radial-item.hovered {
+      background: var(--op-accent);
+      color: var(--op-accent-text);
+      transform: scale(1.16);
+      border-color: var(--op-accent);
+    }
+    .radial-item svg { width: 17px; height: 17px; }
+
+    /* Restore Toolbar Chip & Widget */
+    #restoreToolbarBtn {
+      position: fixed;
+      bottom: 14px;
+      right: 14px;
+      z-index: 42;
+      display: none;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 13px;
+      border-radius: 999px;
+      background: var(--op-accent);
+      color: var(--op-accent-text);
+      font-size: 12px;
+      font-weight: 700;
+      border: none;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.45);
+      cursor: pointer;
+    }
+    #restoreToolbarBtn.show { display: inline-flex; }
+
+    #floatingWidget {
+      position: fixed;
+      top: 64px;
+      right: 14px;
+      z-index: 43;
+      width: 46px;
+      height: 46px;
+      border-radius: 14px;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      background: var(--op-surface);
+      border: 1px solid var(--op-accent);
+      color: var(--op-accent);
+      box-shadow: 0 10px 28px rgba(0,0,0,0.42);
+      cursor: pointer;
+    }
+    #floatingWidget.show { display: flex; }
+
+    /* Lasso action bar */
+    #lassoBar {
+      position: fixed;
+      top: 62px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 44;
+      display: none;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 10px;
+      border-radius: 999px;
+      background: var(--op-surface);
+      border: 1px solid var(--op-accent);
+      box-shadow: 0 12px 32px rgba(0,0,0,0.45);
+    }
+    #lassoBar.show { display: flex; }
+
+    /* Closed state overlay */
+    #closedOverlay {
+      position: fixed;
+      inset: 0;
+      z-index: 90;
+      background: var(--op-page-bg);
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      text-align: center;
+    }
+    #closedOverlay.open { display: flex; }
+
+    /* Toast */
+    #toast {
+      position: fixed;
+      top: 58px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-10px);
+      z-index: 85;
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: rgba(17, 24, 39, 0.94);
+      border: 1px solid var(--op-border);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 500;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.4);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 180ms ease, transform 180ms ease;
+      max-width: calc(100vw - 32px);
+      text-align: center;
+    }
+    #toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* Color swatches */
+    .swatch {
+      width: 28px;
+      height: 28px;
+      border-radius: 999px;
+      border: 2px solid rgba(255,255,255,0.2);
+      cursor: pointer;
+      transition: transform 120ms ease, border-color 120ms ease;
+    }
+    .swatch:hover { transform: scale(1.1); }
+    .swatch.selected { border-color: #fff; box-shadow: 0 0 0 2px var(--op-accent); transform: scale(1.12); }
+
+    /* In-page confirm modal */
+    #confirmModal {
+      position: fixed;
+      inset: 0;
+      z-index: 95;
+      background: rgba(0,0,0,0.58);
+      backdrop-filter: blur(4px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    #confirmModal.open { display: flex; }
+
+    /* Range slider */
+    input[type="range"] {
+      accent-color: var(--op-accent);
+      cursor: pointer;
+    }
+
+    /* Safe theme playful header indicator */
+    .safe-mascot {
+      display: none;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--op-accent-soft);
+      color: var(--op-accent);
+      font-size: 11px;
+      font-weight: 600;
+    }
+    body.safe-theme .safe-mascot { display: inline-flex; }
+  </style>
+</head>
+<body>
+  <!-- Live Screen Share video (when active) -->
+  <video id="screenShareVideo" autoplay playsinline muted></video>
+
+  <!-- Main Viewport -->
+  <div id="viewport">
+    <div id="world">
+      <div id="paperBackdrop"></div>
+
+      <!-- Optional Uploaded Image Backdrop -->
+      <img id="uploadedImageBackdrop" alt="Uploaded overlay image" />
+
+      <!-- Interactive Sample App Underneath (for testing Use Screen / Hide Drawings) -->
+      <div id="demoAppLayer">
+        <div class="max-w-2xl mx-auto space-y-4">
+          <div class="rounded-2xl p-5 border border-black/10 bg-white/80 text-slate-900 shadow-sm backdrop-blur">
+            <div class="flex items-center justify-between gap-3 flex-wrap">
+              <div>
+                <div class="text-xs font-semibold uppercase tracking-wider text-sky-600">Interactive Backdrop</div>
+                <h2 class="text-lg font-bold mt-0.5">Sample App Underneath OverPen</h2>
+                <p class="text-sm text-slate-600 mt-1">Switch to <strong>Use Screen</strong> or <strong>Hide Drawings</strong> to scroll and click these controls, or drag with <strong>two fingers</strong> to move &amp; zoom the screen.</p>
+              </div>
+              <button id="demoCounterBtn" class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-semibold transition">
+                Clicks: <span id="demoCounterVal">0</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="grid sm:grid-cols-2 gap-3">
+            <div class="rounded-2xl p-4 border border-black/10 bg-white/80 text-slate-900 shadow-sm">
+              <div class="text-xs font-semibold text-emerald-600 uppercase tracking-wider">Quick Tip</div>
+              <div class="font-bold mt-1">Two-Finger Screen Move</div>
+              <p class="text-xs text-slate-600 mt-1">Use two fingers on touchscreens to pan &amp; pinch-zoom. On desktop, hold <strong>Space + Drag</strong> or use <strong>Ctrl + Scroll</strong>.</p>
+            </div>
+            <div class="rounded-2xl p-4 border border-black/10 bg-white/80 text-slate-900 shadow-sm">
+              <div class="text-xs font-semibold text-violet-600 uppercase tracking-wider">Live Overlay</div>
+              <div class="font-bold mt-1">Draw Over Any App</div>
+              <p class="text-xs text-slate-600 mt-1">Open <strong>More &rarr; Overlay Source</strong> to share your live screen/window, upload a screenshot, or copy the bookmarklet for any webpage.</p>
+            </div>
+          </div>
+
+          <div class="rounded-2xl p-4 border border-black/10 bg-white/80 text-slate-900 shadow-sm">
+            <div class="font-bold text-sm mb-2">Quick Checklist</div>
+            <label class="flex items-center gap-2.5 text-sm py-1.5 cursor-pointer">
+              <input type="checkbox" class="rounded accent-sky-600 w-4 h-4" />
+              <span>Try scribbling fast over a pen line to erase it</span>
+            </label>
+            <label class="flex items-center gap-2.5 text-sm py-1.5 cursor-pointer">
+              <input type="checkbox" class="rounded accent-sky-600 w-4 h-4" />
+              <span>Hold the <strong>Ring</strong> button (or press <strong>Q</strong>) for 8-direction shortcuts</span>
+            </label>
+            <label class="flex items-center gap-2.5 text-sm py-1.5 cursor-pointer">
+              <input type="checkbox" class="rounded accent-sky-600 w-4 h-4" />
+              <span>Turn on <strong>Neon glow</strong> for the laser pointer</span>
+            </label>
+            <label class="flex items-center gap-2.5 text-sm py-1.5 cursor-pointer">
+              <input type="checkbox" class="rounded accent-sky-600 w-4 h-4" />
+              <span>Select whole strokes with the <strong>Lasso</strong> tool and drag them</span>
+            </label>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Drawing Canvas & Ephemeral Effects Canvas (laser, lasso preview, shape preview) -->
+    <canvas id="drawCanvas"></canvas>
+    <canvas id="fxCanvas"></canvas>
+  </div>
+
+  <!-- Top Compact HUD -->
+  <div id="topHud">
+    <div class="flex items-center gap-2">
+      <div class="hud-pill" id="brandPill">
+        <span class="w-2.5 h-2.5 rounded-full" style="background: var(--op-accent)"></span>
+        <span class="font-bold tracking-tight">OverPen</span>
+        <span id="modeBadge" class="text-[11px] opacity-80 px-1.5 py-0.5 rounded bg-white/10">Pen</span>
+      </div>
+      <div class="safe-mascot" title="Safe theme active">
+        <span>&#9786;</span> Safe theme
+      </div>
+    </div>
+
+    <div class="flex items-center gap-2">
+      <button id="zoomResetBtn" class="hud-pill hover:bg-white/15 cursor-pointer" title="Two-finger pan/zoom. Click to reset view.">
+        <i data-lucide="move" class="w-3.5 h-3.5"></i>
+        <span id="zoomLabel">100%</span>
+      </button>
+      <button id="undoBtn" class="hud-pill hover:bg-white/15 cursor-pointer" title="Undo (Ctrl+Z)">
+        <i data-lucide="undo-2" class="w-3.5 h-3.5"></i>
+      </button>
+      <button id="redoBtn" class="hud-pill hover:bg-white/15 cursor-pointer" title="Redo (Ctrl+Y)">
+        <i data-lucide="redo-2" class="w-3.5 h-3.5"></i>
+      </button>
+      <button id="showDrawingsPill" class="hud-pill cursor-pointer hidden" style="background: var(--op-accent); color: var(--op-accent-text); font-weight: 700;">
+        <i data-lucide="eye" class="w-3.5 h-3.5"></i>
+        Show drawings
+      </button>
+    </div>
+  </div>
+
+  <!-- Lasso Selection Action Bar -->
+  <div id="lassoBar">
+    <span class="text-xs font-semibold px-2"><span id="lassoCount">0</span> selected</span>
+    <button id="lassoRecolorBtn" class="px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-xs font-medium cursor-pointer">Apply Color</button>
+    <button id="lassoDuplicateBtn" class="px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-xs font-medium cursor-pointer">Duplicate</button>
+    <button id="lassoDeleteBtn" class="px-2.5 py-1 rounded-full bg-rose-500/80 hover:bg-rose-500 text-white text-xs font-semibold cursor-pointer">Delete</button>
+    <button id="lassoDoneBtn" class="px-2.5 py-1 rounded-full text-xs font-bold cursor-pointer" style="background: var(--op-accent); color: var(--op-accent-text);">Done</button>
+  </div>
+
+  <!-- Floating Toolbar -->
+  <div id="toolbar">
+    <button class="tool-btn active" data-tool="pen" title="Pen">
+      <i data-lucide="pen-tool"></i>
+      <span class="tool-label">Pen</span>
+    </button>
+    <button class="tool-btn" data-tool="highlighter" title="Highlighter">
+      <i data-lucide="highlighter"></i>
+      <span class="tool-label">Mark</span>
+    </button>
+    <button class="tool-btn" data-tool="eraser" title="Eraser">
+      <i data-lucide="eraser"></i>
+      <span class="tool-label">Erase</span>
+    </button>
+    <button class="tool-btn" data-tool="laser" title="Laser Pointer">
+      <i data-lucide="sparkles"></i>
+      <span class="tool-label">Laser</span>
+    </button>
+    <button class="tool-btn" data-tool="lasso" title="Lasso Select">
+      <i data-lucide="lasso"></i>
+      <span class="tool-label">Lasso</span>
+    </button>
+    <button class="tool-btn" data-tool="shape" title="Shapes (incl. Pentagon & Hexagon)">
+      <i data-lucide="hexagon"></i>
+      <span class="tool-label">Shape</span>
+    </button>
+    <button class="tool-btn" data-tool="pan" title="Screen Move (also works anytime with Two Fingers or Space+Drag)">
+      <i data-lucide="move"></i>
+      <span class="tool-label">Move</span>
+    </button>
+    <button class="tool-btn" data-tool="use-screen" title="Use Screen Underneath">
+      <i data-lucide="hand"></i>
+      <span class="tool-label">Use</span>
+    </button>
+
+    <div class="divider"></div>
+
+    <button class="tool-btn" id="styleBtn" title="Color & Stroke Width">
+      <span id="colorDot" class="w-5 h-5 rounded-full border-2 border-white/80 shadow"></span>
+      <span class="tool-label">Style</span>
+    </button>
+    <button class="tool-btn" id="radialBtn" title="8-Direction Pen Shortcuts (Q)">
+      <i data-lucide="compass"></i>
+      <span class="tool-label">Ring</span>
+    </button>
+    <button class="tool-btn" id="sendScreenBtn" title="Send Screen">
+      <i data-lucide="share"></i>
+      <span class="tool-label">Send</span>
+    </button>
+    <button class="tool-btn" id="moreBtn" title="More Tools & Settings">
+      <i data-lucide="more-horizontal"></i>
+      <span class="tool-label">More</span>
+    </button>
+  </div>
+
+  <!-- Restore Toolbar Chip (when Hide Toolbar is active) -->
+  <button id="restoreToolbarBtn" title="Restore Toolbar (H)">
+    <i data-lucide="panel-bottom-open" class="w-4 h-4"></i>
+    Show toolbar
+  </button>
+
+  <!-- Floating Home Screen Widget Simulator -->
+  <button id="floatingWidget" title="OverPen Quick Widget — Tap to toggle toolbar">
+    <i data-lucide="layout-grid" class="w-5 h-5"></i>
+  </button>
+
+  <!-- Popover: Color & Stroke Style -->
+  <div id="stylePopover" class="popover-panel">
+    <div class="flex items-center justify-between mb-3">
+      <span class="text-sm font-bold">Pen &amp; Stroke Style</span>
+      <button id="closeStylePopover" class="text-xs px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 cursor-pointer">Done</button>
+    </div>
+    <div class="flex flex-wrap gap-2 mb-4" id="colorSwatches"></div>
+    <div class="flex items-center justify-between gap-3 mb-3">
+      <span class="text-xs text-gray-300">Custom color</span>
+      <input id="customColorInput" type="color" value="#0ea5e9" class="w-9 h-7 rounded cursor-pointer bg-transparent border-0" />
+    </div>
+    <div class="space-y-1">
+      <div class="flex justify-between text-xs">
+        <span class="text-gray-300">Stroke size</span>
+        <span id="strokeSizeVal" class="font-semibold">4 px</span>
+      </div>
+      <input id="strokeSizeSlider" type="range" min="1" max="36" step="1" value="4" class="w-full" />
+    </div>
+    <div class="space-y-1 mt-3">
+      <div class="flex justify-between text-xs">
+        <span class="text-gray-300">Pen taperness</span>
+        <span id="penTaperVal" class="font-semibold">50%</span>
+      </div>
+      <input id="penTaperSlider" type="range" min="0" max="100" step="5" value="50" class="w-full" />
+      <canvas id="taperPreviewCanvas" width="300" height="28" class="w-full h-7 rounded-lg bg-white/5 border border-white/10 mt-1"></canvas>
+    </div>
+    <div class="space-y-1 mt-3">
+      <div class="flex justify-between text-xs">
+        <span class="text-gray-300">Stroke smoothness</span>
+        <span id="penSmoothVal" class="font-semibold">45%</span>
+      </div>
+      <input id="penSmoothSlider" type="range" min="0" max="100" step="5" value="45" class="w-full" />
+    </div>
+    <div class="mt-3 pt-3 border-t border-white/10 flex items-center justify-between">
+      <span class="text-xs text-gray-300">Laser preview duration</span>
+      <span id="laserQuickVal" class="text-xs font-semibold">1.2 s</span>
+    </div>
+  </div>
+
+  <!-- Popover: Shapes Panel (includes Pentagon & Hexagon) -->
+  <div id="shapesPopover" class="popover-panel">
+    <div class="flex items-center justify-between mb-3">
+      <span class="text-sm font-bold">Shapes</span>
+      <label class="flex items-center gap-2 text-xs cursor-pointer">
+        <input id="shapeFillToggle" type="checkbox" class="rounded accent-sky-400" />
+        <span>Fill shape</span>
+      </label>
+    </div>
+    <div class="grid grid-cols-4 gap-2" id="shapeButtons">
+      <button class="drawer-row flex-col !justify-center !p-2.5 gap-1 shape-opt" data-shape="line">
+        <i data-lucide="minus" class="w-5 h-5"></i><span class="text-[11px]">Line</span>
+      </button>
+      <button class="drawer-row flex-col !justify-center !p-2.5 gap-1 shape-opt" data-shape="arrow">
+        <i data-lucide="arrow-up-right" class="w-5 h-5"></i><span class="text-[11px]">Arrow</span>
+      </button>
+      <button class="drawer-row flex-col !justify-center !p-2.5 gap-1 shape-opt" data-shape="rect">
+        <i data-lucide="square" class="w-5 h-5"></i><span class="text-[11px]">Rect</span>
+      </button>
+      <button class="drawer-row flex-col !justify-center !p-2.5 gap-1 shape-opt" data-shape="circle">
+        <i data-lucide="circle" class="w-5 h-5"></i><span class="text-[11px]">Circle</span>
+      </button>
+      <button class="drawer-row flex-col !justify-center !p-2.5 gap-1 shape-opt" data-shape="triangle">
+        <i data-lucide="triangle" class="w-5 h-5"></i><span class="text-[11px]">Triangle</span>
+      </button>
+      <button class="drawer-row flex-col !justify-center !p-2.5 gap-1 shape-opt" data-shape="pentagon">
+        <i data-lucide="pentagon" class="w-5 h-5"></i><span class="text-[11px]">Pentagon</span>
+      </button>
+      <button class="drawer-row flex-col !justify-center !p-2.5 gap-1 shape-opt" data-shape="hexagon">
+        <i data-lucide="hexagon" class="w-5 h-5"></i><span class="text-[11px]">Hexagon</span>
+      </button>
+      <button class="drawer-row flex-col !justify-center !p-2.5 gap-1" id="closeShapesPopover">
+        <i data-lucide="x" class="w-5 h-5"></i><span class="text-[11px]">Close</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- 8-Direction Radial Ring (Pen Shortcuts) -->
+  <div id="radialMenu">
+    <div id="radialCenter">
+      <div class="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-center px-6">
+        <div class="text-xs font-bold" style="color: var(--op-accent);">8-Way Ring</div>
+        <div class="text-[10px] text-gray-300 mt-0.5">Tap any direction</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Slide-over More / Settings Drawer with Back Stack -->
+  <div id="drawerBackdrop"></div>
+  <aside id="moreDrawer" aria-label="More and Settings">
+    <div class="flex items-center gap-2 p-4 border-b border-white/10">
+      <button id="drawerBackBtn" class="p-2 rounded-xl hover:bg-white/10 cursor-pointer hidden" title="Back">
+        <i data-lucide="arrow-left" class="w-5 h-5"></i>
+      </button>
+      <h2 id="drawerTitle" class="text-base font-bold flex-1">More</h2>
+      <button id="drawerCloseBtn" class="p-2 rounded-xl hover:bg-white/10 cursor-pointer" title="Close drawer">
+        <i data-lucide="x" class="w-5 h-5"></i>
+      </button>
+    </div>
+
+    <div id="drawerContent" class="flex-1 overflow-y-auto p-4 space-y-2.5"></div>
+  </aside>
+
+  <!-- Hidden file input for Image / Screenshot overlay -->
+  <input id="imageUploadInput" type="file" accept="image/*" class="hidden" />
+
+  <!-- In-page Confirmation Modal (for Close OverPen when drawings exist) -->
+  <div id="confirmModal">
+    <div class="w-full max-w-sm rounded-2xl p-5 border border-white/15 shadow-2xl" style="background: var(--op-surface);">
+      <h3 class="text-base font-bold" id="confirmTitle">Close OverPen?</h3>
+      <p class="text-sm text-gray-300 mt-1.5" id="confirmMessage">There is a drawing on the screen. Tap Close again so it isn't deleted by mistake.</p>
+      <div class="flex justify-end gap-2 mt-5">
+        <button id="confirmCancelBtn" class="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-sm font-medium cursor-pointer">Cancel</button>
+        <button id="confirmOkBtn" class="px-4 py-2 rounded-xl bg-rose-500 hover:bg-rose-600 text-white text-sm font-bold cursor-pointer">Close OverPen</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Closed Overlay State -->
+  <div id="closedOverlay">
+    <div class="w-16 h-16 rounded-2xl flex items-center justify-center mb-4" style="background: var(--op-accent-soft); color: var(--op-accent);">
+      <i data-lucide="pen-tool" class="w-8 h-8"></i>
+    </div>
+    <h1 class="text-2xl font-bold">OverPen is closed</h1>
+    <p class="text-sm text-gray-400 max-w-sm mt-2">Tap the button below (or use your Home screen widget toggle) to start OverPen again.</p>
+    <button id="reopenBtn" class="mt-6 px-6 py-3 rounded-2xl text-sm font-bold shadow-lg cursor-pointer" style="background: var(--op-accent); color: var(--op-accent-text);">
+      Open OverPen
+    </button>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast"></div>
+
+  <script>
+    (() => {
+
+      // ---------- Built-in Inline SVG Icons (Works 100% Offline & Everywhere) ----------
+      const ICONS = {
+        'pen-tool': '<path d="m12 19 7-7 3 3-7 7-3-3z"/><path d="m18 13-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><path d="m2 2 7.586 7.586"/><circle cx="11" cy="11" r="2"/>',
+        'highlighter': '<path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/>',
+        'eraser': '<path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/>',
+        'sparkles': '<path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/>',
+        'lasso': '<path d="M7 22a5 5 0 0 1-2-4"/><path d="M3.3 14A6.8 6.8 0 0 1 2 10c0-4.4 4.5-8 10-8s10 3.6 10 8-4.5 8-10 8a12 12 0 0 1-5-1"/><path d="M5 18a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/>',
+        'hexagon': '<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>',
+        'pentagon': '<path d="M3.5 8.7c-.7.5-1 1.4-.7 2.2l2.8 8.5c.3.8 1 1.4 1.9 1.4h9a2 2 0 0 0 1.9-1.4l2.8-8.5c.3-.8 0-1.7-.7-2.2l-7.3-5.3a2 2 0 0 0-2.4 0Z"/>',
+        'move': '<polyline points="5 9 2 12 5 15"/><polyline points="9 5 12 2 15 5"/><polyline points="15 19 12 22 9 19"/><polyline points="19 9 22 12 19 15"/><line x1="2" x2="22" y1="12" y2="12"/><line x1="12" x2="12" y1="2" y2="22"/>',
+        'hand': '<path d="M18 11V6a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v0"/><path d="M14 10V4a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/>',
+        'compass': '<circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/>',
+        'share': '<path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" x2="12" y1="2" y2="15"/>',
+        'more-horizontal': '<circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/><circle cx="5" cy="12" r="1.5"/>',
+        'undo-2': '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5v0a5.5 5.5 0 0 1-5.5 5.5H11"/>',
+        'redo-2': '<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5v0A5.5 5.5 0 0 0 9.5 20H13"/>',
+        'eye': '<path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
+        'eye-off': '<path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/>',
+        'panel-bottom-open': '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 15h18"/><path d="m9 10 3-3 3 3"/>',
+        'panel-bottom-close': '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 15h18"/><path d="m15 8-3 3-3-3"/>',
+        'layout-grid': '<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>',
+        'minus': '<path d="M5 12h14"/>',
+        'arrow-up-right': '<path d="M7 7h10v10"/><path d="M7 17 17 7"/>',
+        'square': '<rect width="18" height="18" x="3" y="3" rx="2"/>',
+        'circle': '<circle cx="12" cy="12" r="10"/>',
+        'triangle': '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/>',
+        'x': '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+        'arrow-left': '<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
+        'chevron-right': '<path d="m9 18 6-6-6-6"/>',
+        'trash-2': '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/>',
+        'layers': '<path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/>',
+        'sliders-horizontal': '<line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/>',
+        'palette': '<circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/>',
+        'x-circle': '<circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/>',
+        'screen-share': '<path d="M13 3H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-3"/><path d="M8 21h8"/><path d="M12 17v4"/><path d="m17 8 5-5"/><path d="M17 3h5v5"/>',
+        'image-plus': '<path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7"/><line x1="16" x2="22" y1="5" y2="5"/><line x1="19" x2="19" y1="2" y2="8"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>',
+        'check': '<path d="M20 6 9 17l-5-5"/>'
+      };
+
+      function renderIcons(root = document) {
+        const nodes = root.querySelectorAll('i[data-lucide]');
+        nodes.forEach(el => {
+          const name = el.getAttribute('data-lucide');
+          const inner = ICONS[name];
+          if (!inner) return;
+          const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+          svg.setAttribute('viewBox', '0 0 24 24');
+          svg.setAttribute('fill', 'none');
+          svg.setAttribute('stroke', 'currentColor');
+          svg.setAttribute('stroke-width', '2');
+          svg.setAttribute('stroke-linecap', 'round');
+          svg.setAttribute('stroke-linejoin', 'round');
+          svg.setAttribute('class', el.getAttribute('class') || '');
+          svg.setAttribute('width', '18');
+          svg.setAttribute('height', '18');
+          if (el.getAttribute('style')) svg.setAttribute('style', el.getAttribute('style'));
+          svg.innerHTML = inner;
+          el.replaceWith(svg);
+        });
+      }
+
+      // ---------- Default State & Persistence ----------
+      const STORAGE_KEY = 'overpen_web_settings_v1';
+
+      const PAPER_COLORS = [
+        { id: 'white', label: 'White', hex: '#ffffff', tier: 'Free' },
+        { id: 'black', label: 'Black', hex: '#0d1117', tier: 'Free' },
+        { id: 'darkgreen', label: 'Dark green', hex: '#0f362b', tier: 'Included' },
+        { id: 'yellow', label: 'Yellow', hex: '#fef3c7', tier: 'Included' },
+        { id: 'lightblue', label: 'Light blue', hex: '#dbeafe', tier: 'Included' },
+        { id: 'pink', label: 'Pink', hex: '#fce7f3', tier: 'Included' },
+      ];
+
+      const THEMES = {
+        sky: {
+          name: 'Sky Blue',
+          accent: '#38bdf8',
+          soft: 'rgba(56, 189, 248, 0.16)',
+          accentText: '#081220',
+          surface: '#111827',
+          surface2: '#1f2937',
+          pageBg: '#0b1120',
+        },
+        emerald: {
+          name: 'Emerald Forest',
+          accent: '#34d399',
+          soft: 'rgba(52, 211, 153, 0.16)',
+          accentText: '#052e16',
+          surface: '#0f1f1c',
+          surface2: '#17302b',
+          pageBg: '#091513',
+        },
+        violet: {
+          name: 'Amethyst',
+          accent: '#a78bfa',
+          soft: 'rgba(167, 139, 250, 0.18)',
+          accentText: '#1e1b4b',
+          surface: '#18142b',
+          surface2: '#262044',
+          pageBg: '#100d1d',
+        },
+        amber: {
+          name: 'Sunset Amber',
+          accent: '#fbbf24',
+          soft: 'rgba(251, 191, 36, 0.18)',
+          accentText: '#291804',
+          surface: '#1f1912',
+          surface2: '#31271b',
+          pageBg: '#14100b',
+        },
+        safe: {
+          name: 'Safe theme',
+          accent: '#60a5fa',
+          soft: 'rgba(96, 165, 250, 0.2)',
+          accentText: '#0c1a33',
+          surface: '#161b26',
+          surface2: '#222b3c',
+          pageBg: '#0f131b',
+        },
+      };
+
+      const PEN_COLORS = [
+        '#ef4444', '#f97316', '#facc15', '#22c55e',
+        '#0ea5e9', '#6366f1', '#ec4899', '#111827', '#ffffff'
+      ];
+
+      const defaultSettings = {
+        paperColor: 'white',
+        showDemoApp: true,
+        drawingAfterSending: 'keep', // 'keep' | 'hide' | 'clear'
+        vibration: true,
+        laserDuration: 1.2, // 0.5 - 5.0 in 0.1 steps
+        neonGlow: true,
+        scribbleToErase: true,
+        penTaper: 50, // 0 - 100 (%)
+        penSmoothness: 45, // 0 - 100 (%)
+        clearOnFingerSwitch: false,
+        seeThroughToolbar: false,
+        showWidget: false,
+        theme: 'sky',
+      };
+
+      let settings = { ...defaultSettings };
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) settings = { ...defaultSettings, ...JSON.parse(raw) };
+      } catch (_) {}
+
+      function saveSettings() {
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(settings)); } catch (_) {}
+      }
+
+      // ---------- Runtime App State ----------
+      let currentTool = 'pen'; // pen | highlighter | eraser | laser | lasso | shape | pan | use-screen
+      let currentShape = 'hexagon';
+      let fillShape = false;
+      let penColor = '#0ea5e9';
+      let strokeWidth = 4;
+      let drawingsHidden = false;
+      let toolbarHidden = false;
+      let spacePressed = false;
+      let screenShareStream = null;
+      let demoClicks = 0;
+
+      // World transform for Two-Finger Screen Move & Pinch Zoom
+      let panX = 0, panY = 0, zoom = 1;
+      const MIN_ZOOM = 0.25, MAX_ZOOM = 5.0;
+
+      // Drawing document (world coordinates)
+      let strokes = [];
+      let undoStack = [];
+      let redoStack = [];
+      let laserTrails = []; // [{points:[{x,y,t}], color, neon}]
+
+      // Selection (Lasso)
+      let lassoLoop = [];
+      let selectedStrokeIds = new Set();
+      let isDraggingSelection = false;
+      let selectionDragStart = null;
+      let selectionOrigSnapshot = null;
+
+      // Active pointers for multi-touch two-finger move
+      const activePointers = new Map();
+      let isTwoFingerGesture = false;
+      let lastPinchDist = 0;
+      let lastPinchMid = null;
+      let isSinglePanning = false;
+      let lastPanPoint = null;
+
+      // Current drawing stroke
+      let activeStroke = null;
+      let activeLaser = null;
+      let activeShapeStart = null;
+      let activeShapeEnd = null;
+      let scribbleDirectionChanges = 0;
+      let lastScribbleDx = 0;
+      let scribbleCheckActive = false;
+
+      // Navigation stack for Drawer Back button fix
+      let drawerStack = ['root'];
+      let nextStrokeId = 1;
+      let toastTimer = null;
+      let closeConfirmPending = null;
+
+      // ---------- DOM Elements ----------
+      const viewport = document.getElementById('viewport');
+      const world = document.getElementById('world');
+      const paperBackdrop = document.getElementById('paperBackdrop');
+      const demoAppLayer = document.getElementById('demoAppLayer');
+      const uploadedImageBackdrop = document.getElementById('uploadedImageBackdrop');
+      const screenShareVideo = document.getElementById('screenShareVideo');
+
+      const drawCanvas = document.getElementById('drawCanvas');
+      const drawCtx = drawCanvas.getContext('2d');
+      const fxCanvas = document.getElementById('fxCanvas');
+      const fxCtx = fxCanvas.getContext('2d');
+
+      // Offscreen backing cache so fast active strokes never re-draw old strokes
+      const cacheCanvas = document.createElement('canvas');
+      const cacheCtx = cacheCanvas.getContext('2d');
+      let cacheDirty = true;
+      let renderRafPending = false;
+      function markCacheDirty() { cacheDirty = true; }
+
+      const toolbar = document.getElementById('toolbar');
+      const restoreToolbarBtn = document.getElementById('restoreToolbarBtn');
+      const floatingWidget = document.getElementById('floatingWidget');
+      const modeBadge = document.getElementById('modeBadge');
+      const zoomLabel = document.getElementById('zoomLabel');
+      const zoomResetBtn = document.getElementById('zoomResetBtn');
+      const showDrawingsPill = document.getElementById('showDrawingsPill');
+
+      const styleBtn = document.getElementById('styleBtn');
+      const colorDot = document.getElementById('colorDot');
+      const stylePopover = document.getElementById('stylePopover');
+      const colorSwatches = document.getElementById('colorSwatches');
+      const customColorInput = document.getElementById('customColorInput');
+      const strokeSizeSlider = document.getElementById('strokeSizeSlider');
+      const strokeSizeVal = document.getElementById('strokeSizeVal');
+      const penTaperSlider = document.getElementById('penTaperSlider');
+      const penTaperVal = document.getElementById('penTaperVal');
+      const penSmoothSlider = document.getElementById('penSmoothSlider');
+      const penSmoothVal = document.getElementById('penSmoothVal');
+      const taperPreviewCanvas = document.getElementById('taperPreviewCanvas');
+      const laserQuickVal = document.getElementById('laserQuickVal');
+
+      const shapesPopover = document.getElementById('shapesPopover');
+      const shapeFillToggle = document.getElementById('shapeFillToggle');
+
+      const radialMenu = document.getElementById('radialMenu');
+      const radialCenter = document.getElementById('radialCenter');
+
+      const moreDrawer = document.getElementById('moreDrawer');
+      const drawerBackdrop = document.getElementById('drawerBackdrop');
+      const drawerTitle = document.getElementById('drawerTitle');
+      const drawerBackBtn = document.getElementById('drawerBackBtn');
+      const drawerContent = document.getElementById('drawerContent');
+
+      const lassoBar = document.getElementById('lassoBar');
+      const lassoCount = document.getElementById('lassoCount');
+
+      const confirmModal = document.getElementById('confirmModal');
+      const confirmTitle = document.getElementById('confirmTitle');
+      const confirmMessage = document.getElementById('confirmMessage');
+      const closedOverlay = document.getElementById('closedOverlay');
+      const imageUploadInput = document.getElementById('imageUploadInput');
+
+      // ---------- Helpers ----------
+      function showToast(msg, duration = 2200) {
+        const el = document.getElementById('toast');
+        el.textContent = msg;
+        el.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => el.classList.remove('show'), duration);
+      }
+
+      function triggerHaptic(el) {
+        if (!settings.vibration) return;
+        if (navigator.vibrate) {
+          try { navigator.vibrate(10); } catch (_) {}
+        }
+        if (el) {
+          el.classList.remove('haptic-pulse');
+          void el.offsetWidth;
+          el.classList.add('haptic-pulse');
+        }
+      }
+
+      function pushUndo() {
+        undoStack.push(JSON.parse(JSON.stringify(strokes)));
+        if (undoStack.length > 50) undoStack.shift();
+        redoStack = [];
+      }
+
+      function screenToWorld(sx, sy) {
+        return {
+          x: (sx - panX) / zoom,
+          y: (sy - panY) / zoom,
+        };
+      }
+
+      function applyWorldTransform() {
+        world.style.transform = `translate(${panX}px, ${panY}px) scale(${zoom})`;
+        zoomLabel.textContent = `${Math.round(zoom * 100)}%`;
+        cacheDirty = true;
+        scheduleRender();
+      }
+
+      function resetView() {
+        panX = 0;
+        panY = 0;
+        zoom = 1;
+        applyWorldTransform();
+        showToast('View reset to 100%');
+      }
+
+      // ---------- Theme, Paper & UI Sync ----------
+      function applyTheme() {
+        const t = THEMES[settings.theme] || THEMES.sky;
+        const r = document.documentElement.style;
+        r.setProperty('--op-accent', t.accent);
+        r.setProperty('--op-accent-soft', t.soft);
+        r.setProperty('--op-accent-text', t.accentText);
+        r.setProperty('--op-surface', t.surface);
+        r.setProperty('--op-surface-2', t.surface2);
+        r.setProperty('--op-page-bg', t.pageBg);
+        document.body.classList.toggle('safe-theme', settings.theme === 'safe');
+      }
+
+      function applyPaperAndBackdrop() {
+        const p = PAPER_COLORS.find(c => c.id === settings.paperColor) || PAPER_COLORS[0];
+        if (screenShareStream) {
+          paperBackdrop.style.backgroundColor = 'transparent';
+        } else {
+          paperBackdrop.style.backgroundColor = p.hex;
+        }
+        demoAppLayer.style.display = (!screenShareStream && settings.showDemoApp) ? 'block' : 'none';
+      }
+
+      function applyToolbarAppearance() {
+        toolbar.classList.toggle('see-through', settings.seeThroughToolbar);
+        document.getElementById('brandPill').classList.toggle('see-through', settings.seeThroughToolbar);
+        toolbar.classList.toggle('hidden-toolbar', toolbarHidden);
+        restoreToolbarBtn.classList.toggle('show', toolbarHidden);
+        floatingWidget.classList.toggle('show', settings.showWidget);
+      }
+
+      function setTool(tool, fromSystem = false) {
+        const prevTool = currentTool;
+        if (tool === 'use-screen' && settings.clearOnFingerSwitch && strokes.length > 0 && !fromSystem) {
+          pushUndo();
+          strokes = [];
+          selectedStrokeIds.clear();
+          updateLassoBar();
+          showToast('Cleared drawings on switch to Use Screen (Undo available)');
+        }
+
+        currentTool = tool;
+
+        // Choosing Pen brings hidden drawings back
+        if (tool === 'pen' && drawingsHidden) {
+          drawingsHidden = false;
+          showDrawingsPill.classList.add('hidden');
+          showToast('Drawings shown');
+        }
+
+        // Update canvas & demo app pointer-events
+        const isUse = tool === 'use-screen';
+        drawCanvas.classList.toggle('use-screen', isUse);
+        drawCanvas.classList.toggle('pan-cursor', tool === 'pan');
+        demoAppLayer.classList.toggle('interactive', isUse);
+
+        // Mode badge
+        const labels = {
+          pen: 'Pen', highlighter: 'Highlighter', eraser: 'Eraser',
+          laser: 'Laser', lasso: 'Lasso', shape: `Shape · ${capitalize(currentShape)}`,
+          pan: 'Screen Move', 'use-screen': 'Use Screen'
+        };
+        modeBadge.textContent = labels[tool] || tool;
+
+        // Update active button
+        document.querySelectorAll('#toolbar .tool-btn[data-tool]').forEach(btn => {
+          btn.classList.toggle('active', btn.dataset.tool === tool);
+        });
+
+        // Clear selection when leaving lasso
+        if (prevTool === 'lasso' && tool !== 'lasso') {
+          selectedStrokeIds.clear();
+          updateLassoBar();
+        }
+
+        // Popovers
+        if (tool !== 'shape') shapesPopover.classList.remove('open');
+        if (prevTool !== tool) stylePopover.classList.remove('open');
+
+        renderMain();
+      }
+
+      function capitalize(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+
+      function drawTaperPreview() {
+        if (!taperPreviewCanvas) return;
+        const pctx = taperPreviewCanvas.getContext('2d');
+        const pw = taperPreviewCanvas.width;
+        const ph = taperPreviewCanvas.height;
+        pctx.clearRect(0, 0, pw, ph);
+        const pts = [];
+        const steps = 28;
+        for (let i = 0; i <= steps; i++) {
+          const t = i / steps;
+          pts.push({
+            x: 16 + t * (pw - 32),
+            y: ph / 2 + Math.sin(t * Math.PI * 2) * 5
+          });
+        }
+        drawStroke(pctx, {
+          kind: 'pen',
+          color: penColor === '#111827' ? '#e5e7eb' : penColor,
+          width: Math.max(2, Math.min(12, strokeWidth)),
+          taper: settings.penTaper / 100,
+          points: pts
+        });
+      }
+
+      function updateColorDot() {
+        colorDot.style.background = penColor;
+        customColorInput.value = penColor;
+        strokeSizeVal.textContent = `${strokeWidth} px`;
+        if (penTaperSlider) penTaperSlider.value = settings.penTaper;
+        if (penTaperVal) penTaperVal.textContent = `${settings.penTaper}%`;
+        if (penSmoothSlider) penSmoothSlider.value = settings.penSmoothness;
+        if (penSmoothVal) penSmoothVal.textContent = `${settings.penSmoothness}%`;
+        laserQuickVal.textContent = `${settings.laserDuration.toFixed(1)} s`;
+        drawTaperPreview();
+      }
+
+      function renderSwatches() {
+        colorSwatches.innerHTML = '';
+        PEN_COLORS.forEach(c => {
+          const b = document.createElement('button');
+          b.className = 'swatch' + (penColor.toLowerCase() === c.toLowerCase() ? ' selected' : '');
+          b.style.background = c;
+          b.title = c;
+          b.addEventListener('click', () => {
+            penColor = c;
+            triggerHaptic(b);
+            updateColorDot();
+            renderSwatches();
+          });
+          colorSwatches.appendChild(b);
+        });
+      }
+
+      // ---------- Canvas Sizing & Rendering ----------
+      function resizeCanvases() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        [drawCanvas, fxCanvas].forEach(c => {
+          c.width = Math.floor(w * dpr);
+          c.height = Math.floor(h * dpr);
+          c.style.width = w + 'px';
+          c.style.height = h + 'px';
+        });
+        cacheCanvas.width = Math.floor(w * dpr);
+        cacheCanvas.height = Math.floor(h * dpr);
+        drawCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        cacheCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        cacheDirty = true;
+        renderMain();
+      }
+
+      function getPolygonPoints(type, x1, y1, x2, y2) {
+        const cx = (x1 + x2) / 2;
+        const cy = (y1 + y2) / 2;
+        const rx = Math.abs(x2 - x1) / 2;
+        const ry = Math.abs(y2 - y1) / 2;
+        const pts = [];
+        if (type === 'triangle') {
+          pts.push({ x: cx, y: y1 }, { x: x2, y: y2 }, { x: x1, y: y2 });
+        } else if (type === 'pentagon' || type === 'hexagon') {
+          const sides = type === 'pentagon' ? 5 : 6;
+          const startAngle = -Math.PI / 2;
+          for (let i = 0; i < sides; i++) {
+            const a = startAngle + (i * 2 * Math.PI) / sides;
+            pts.push({ x: cx + rx * Math.cos(a), y: cy + ry * Math.sin(a) });
+          }
+        }
+        return pts;
+      }
+
+      function drawStroke(ctx, s) {
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.globalAlpha = s.kind === 'highlighter' ? 0.34 : 1;
+        ctx.strokeStyle = s.color;
+        ctx.fillStyle = s.color;
+        ctx.lineWidth = s.width;
+
+        if (s.kind === 'pen' || s.kind === 'highlighter') {
+          if (!s.points || s.points.length === 0) { ctx.restore(); return; }
+          const taperAmt = (s.kind === 'pen' && typeof s.taper === 'number') ? s.taper : 0;
+
+          if (taperAmt > 0 && s.points.length >= 2) {
+            // Smooth variable-width tapered ribbon polygon
+            const pts = s.points;
+            const n = pts.length;
+            const cumLen = [0];
+            for (let i = 1; i < n; i++) {
+              cumLen.push(cumLen[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
+            }
+            const totalLen = cumLen[n - 1] || 1;
+            const halfBase = s.width / 2;
+            const taperLen = Math.max(8, Math.min(totalLen * 0.45, 22 + taperAmt * 48));
+
+            const leftEdge = [];
+            const rightEdge = [];
+
+            for (let i = 0; i < n; i++) {
+              const prev = pts[Math.max(0, i - 1)];
+              const next = pts[Math.min(n - 1, i + 1)];
+              let dx = next.x - prev.x;
+              let dy = next.y - prev.y;
+              const d = Math.hypot(dx, dy) || 1;
+              const nx = -dy / d;
+              const ny = dx / d;
+
+              const distStart = cumLen[i];
+              const distEnd = totalLen - cumLen[i];
+              const tStart = Math.min(1, distStart / taperLen);
+              const tEnd = Math.min(1, distEnd / taperLen);
+              // Smooth ease-out curve so tips taper naturally
+              const fStart = 1 - Math.pow(1 - tStart, 2);
+              const fEnd = 1 - Math.pow(1 - tEnd, 2);
+              const edgeFactor = Math.min(fStart, fEnd);
+
+              // Minimum tip width shrinks toward a fine point as taper increases
+              const minScale = 1 - taperAmt * 0.92;
+              const r = halfBase * (minScale + (1 - minScale) * edgeFactor);
+
+              leftEdge.push({ x: pts[i].x + nx * r, y: pts[i].y + ny * r });
+              rightEdge.push({ x: pts[i].x - nx * r, y: pts[i].y - ny * r });
+            }
+
+            ctx.beginPath();
+            ctx.moveTo(leftEdge[0].x, leftEdge[0].y);
+            for (let i = 1; i < leftEdge.length; i++) {
+              const p0 = leftEdge[i - 1], p1 = leftEdge[i];
+              ctx.quadraticCurveTo(p0.x, p0.y, (p0.x + p1.x) / 2, (p0.y + p1.y) / 2);
+            }
+            ctx.lineTo(leftEdge[leftEdge.length - 1].x, leftEdge[leftEdge.length - 1].y);
+            for (let i = rightEdge.length - 1; i >= 0; i--) {
+              const p0 = rightEdge[Math.min(rightEdge.length - 1, i + 1)], p1 = rightEdge[i];
+              ctx.quadraticCurveTo(p0.x, p0.y, (p0.x + p1.x) / 2, (p0.y + p1.y) / 2);
+            }
+            ctx.closePath();
+            ctx.fill();
+            // Crisp stroke along the contour prevents hairline gaps on ultra-thin tips
+            ctx.lineWidth = Math.max(0.6, s.width * 0.12);
+            ctx.stroke();
+          } else {
+            ctx.beginPath();
+            ctx.moveTo(s.points[0].x, s.points[0].y);
+            if (s.points.length === 1) {
+              ctx.lineTo(s.points[0].x + 0.1, s.points[0].y + 0.1);
+            } else {
+              for (let i = 1; i < s.points.length; i++) {
+                const prev = s.points[i - 1];
+                const curr = s.points[i];
+                const mx = (prev.x + curr.x) / 2;
+                const my = (prev.y + curr.y) / 2;
+                ctx.quadraticCurveTo(prev.x, prev.y, mx, my);
+              }
+              const last = s.points[s.points.length - 1];
+              ctx.lineTo(last.x, last.y);
+            }
+            ctx.stroke();
+          }
+        } else if (s.kind === 'shape') {
+          const { x1, y1, x2, y2, shape, fill } = s;
+          if (shape === 'line') {
+            ctx.beginPath();
+            ctx.moveTo(x1, y1);
+            ctx.lineTo(x2, y2);
+            ctx.stroke();
+          } else if (shape === 'arrow') {
+            const angle = Math.atan2(y2 - y1, x2 - x1);
+            const headLen = Math.max(12, s.width * 3.5);
+            ctx.beginPath();
+            ctx.moveTo(x1, y1);
+            ctx.lineTo(x2, y2);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(x2, y2);
+            ctx.lineTo(x2 - headLen * Math.cos(angle - Math.PI / 6), y2 - headLen * Math.sin(angle - Math.PI / 6));
+            ctx.moveTo(x2, y2);
+            ctx.lineTo(x2 - headLen * Math.cos(angle + Math.PI / 6), y2 - headLen * Math.sin(angle + Math.PI / 6));
+            ctx.stroke();
+          } else if (shape === 'rect') {
+            ctx.beginPath();
+            ctx.rect(Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1));
+            if (fill) { ctx.globalAlpha = 0.28; ctx.fill(); ctx.globalAlpha = 1; }
+            ctx.stroke();
+          } else if (shape === 'circle') {
+            const cx = (x1 + x2) / 2, cy = (y1 + y2) / 2;
+            const rx = Math.abs(x2 - x1) / 2, ry = Math.abs(y2 - y1) / 2;
+            ctx.beginPath();
+            ctx.ellipse(cx, cy, Math.max(1, rx), Math.max(1, ry), 0, 0, Math.PI * 2);
+            if (fill) { ctx.globalAlpha = 0.28; ctx.fill(); ctx.globalAlpha = 1; }
+            ctx.stroke();
+          } else if (shape === 'triangle' || shape === 'pentagon' || shape === 'hexagon') {
+            const pts = getPolygonPoints(shape, x1, y1, x2, y2);
+            if (pts.length > 0) {
+              ctx.beginPath();
+              ctx.moveTo(pts[0].x, pts[0].y);
+              for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+              ctx.closePath();
+              if (fill) { ctx.globalAlpha = 0.28; ctx.fill(); ctx.globalAlpha = 1; }
+              ctx.stroke();
+            }
+          }
+        }
+        ctx.restore();
+      }
+
+      function getStrokeBounds(s) {
+        if (s.kind === 'shape') {
+          return {
+            minX: Math.min(s.x1, s.x2) - s.width,
+            minY: Math.min(s.y1, s.y2) - s.width,
+            maxX: Math.max(s.x1, s.x2) + s.width,
+            maxY: Math.max(s.y1, s.y2) + s.width,
+          };
+        }
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        for (const p of s.points) {
+          if (p.x < minX) minX = p.x;
+          if (p.y < minY) minY = p.y;
+          if (p.x > maxX) maxX = p.x;
+          if (p.y > maxY) maxY = p.y;
+        }
+        const pad = (s.width || 4) / 2 + 4;
+        return { minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad };
+      }
+
+      function getSelectionBounds() {
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        let found = false;
+        for (const s of strokes) {
+          if (!selectedStrokeIds.has(s.id)) continue;
+          found = true;
+          const b = getStrokeBounds(s);
+          minX = Math.min(minX, b.minX);
+          minY = Math.min(minY, b.minY);
+          maxX = Math.max(maxX, b.maxX);
+          maxY = Math.max(maxY, b.maxY);
+        }
+        return found ? { minX, minY, maxX, maxY } : null;
+      }
+
+      function rebuildCache() {
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        cacheCtx.clearRect(0, 0, w, h);
+        if (drawingsHidden) {
+          cacheDirty = false;
+          return;
+        }
+        cacheCtx.save();
+        cacheCtx.translate(panX, panY);
+        cacheCtx.scale(zoom, zoom);
+        for (const s of strokes) drawStroke(cacheCtx, s);
+        if (selectedStrokeIds.size > 0) {
+          const b = getSelectionBounds();
+          if (b) {
+            cacheCtx.save();
+            cacheCtx.strokeStyle = THEMES[settings.theme]?.accent || '#38bdf8';
+            cacheCtx.lineWidth = 2 / zoom;
+            cacheCtx.setLineDash([6 / zoom, 4 / zoom]);
+            cacheCtx.strokeRect(b.minX - 6 / zoom, b.minY - 6 / zoom, (b.maxX - b.minX) + 12 / zoom, (b.maxY - b.minY) + 12 / zoom);
+            cacheCtx.restore();
+          }
+        }
+        cacheCtx.restore();
+        cacheDirty = false;
+      }
+
+      function scheduleRender() {
+        if (renderRafPending) return;
+        renderRafPending = true;
+        requestAnimationFrame(() => {
+          renderRafPending = false;
+          renderMain(false);
+        });
+      }
+
+      function renderMain(forceCache = true) {
+        if (forceCache) cacheDirty = true;
+        if (cacheDirty) rebuildCache();
+
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        drawCtx.clearRect(0, 0, w, h);
+        if (drawingsHidden) return;
+
+        // Instant blit of committed strokes
+        drawCtx.save();
+        drawCtx.setTransform(1, 0, 0, 1, 0, 0);
+        drawCtx.drawImage(cacheCanvas, 0, 0);
+        drawCtx.restore();
+
+        // Draw only active stroke / shape on top for ultra-fast writing
+        if (activeStroke || (activeShapeStart && activeShapeEnd)) {
+          drawCtx.save();
+          drawCtx.translate(panX, panY);
+          drawCtx.scale(zoom, zoom);
+          if (activeStroke) drawStroke(drawCtx, activeStroke);
+          if (activeShapeStart && activeShapeEnd) {
+            drawStroke(drawCtx, {
+              kind: 'shape',
+              shape: currentShape,
+              x1: activeShapeStart.x, y1: activeShapeStart.y,
+              x2: activeShapeEnd.x, y2: activeShapeEnd.y,
+              color: penColor, width: strokeWidth, fill: fillShape
+            });
+          }
+          drawCtx.restore();
+        }
+      }
+
+      // Animation loop for Laser trails (with neon glow + 0.5s+ fading) & Lasso preview
+      function renderFxLoop() {
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        fxCtx.clearRect(0, 0, w, h);
+
+        const now = performance.now();
+        const durMs = Math.max(500, Math.round(settings.laserDuration * 1000));
+
+        fxCtx.save();
+        fxCtx.translate(panX, panY);
+        fxCtx.scale(zoom, zoom);
+
+        // Laser trails (continuous smooth curve — zero dashing or beading!)
+        function traceSmoothPath(ctx, pts) {
+          ctx.beginPath();
+          ctx.moveTo(pts[0].x, pts[0].y);
+          if (pts.length === 1) {
+            ctx.lineTo(pts[0].x + 0.1, pts[0].y + 0.1);
+            return;
+          }
+          for (let j = 1; j < pts.length; j++) {
+            const p0 = pts[j - 1];
+            const p1 = pts[j];
+            const mx = (p0.x + p1.x) / 2;
+            const my = (p0.y + p1.y) / 2;
+            ctx.quadraticCurveTo(p0.x, p0.y, mx, my);
+          }
+          const end = pts[pts.length - 1];
+          ctx.lineTo(end.x, end.y);
+        }
+
+        for (let i = laserTrails.length - 1; i >= 0; i--) {
+          const trail = laserTrails[i];
+          if (trail.points.length === 0) {
+            laserTrails.splice(i, 1);
+            continue;
+          }
+
+          // While finger is still touching, keep the ENTIRE laser fully visible!
+          let trailAlpha = 1;
+          if (!trail.active && trail.releasedAt) {
+            const elapsed = now - trail.releasedAt;
+            if (elapsed >= durMs) {
+              laserTrails.splice(i, 1);
+              continue;
+            }
+            trailAlpha = Math.max(0, 1 - elapsed / durMs);
+          }
+          const newest = trail.points[trail.points.length - 1];
+
+          fxCtx.save();
+          fxCtx.lineCap = 'round';
+          fxCtx.lineJoin = 'round';
+          fxCtx.setLineDash([]);
+
+          if (trail.neon) {
+            // Layer 1: Wide outer neon halo (continuous path)
+            fxCtx.globalAlpha = trailAlpha * 0.65;
+            fxCtx.shadowColor = trail.color;
+            fxCtx.shadowBlur = 24;
+            fxCtx.strokeStyle = trail.color;
+            fxCtx.lineWidth = 10;
+            traceSmoothPath(fxCtx, trail.points);
+            fxCtx.stroke();
+
+            // Layer 2: Mid vivid neon tube
+            fxCtx.globalAlpha = trailAlpha * 0.92;
+            fxCtx.shadowBlur = 12;
+            fxCtx.strokeStyle = trail.color;
+            fxCtx.lineWidth = 5.5;
+            traceSmoothPath(fxCtx, trail.points);
+            fxCtx.stroke();
+
+            // Layer 3: Continuous bright white core
+            fxCtx.globalAlpha = trailAlpha;
+            fxCtx.shadowColor = trail.color;
+            fxCtx.shadowBlur = 6;
+            fxCtx.strokeStyle = '#ffffff';
+            fxCtx.lineWidth = 2.6;
+            traceSmoothPath(fxCtx, trail.points);
+            fxCtx.stroke();
+          } else {
+            fxCtx.globalAlpha = trailAlpha;
+            fxCtx.strokeStyle = trail.color;
+            fxCtx.lineWidth = 4.5;
+            traceSmoothPath(fxCtx, trail.points);
+            fxCtx.stroke();
+          }
+          fxCtx.restore();
+
+          // Glowing continuous tip
+          fxCtx.save();
+          fxCtx.globalAlpha = trailAlpha;
+          if (trail.neon) {
+            fxCtx.shadowColor = trail.color;
+            fxCtx.shadowBlur = 22;
+          }
+          fxCtx.fillStyle = trail.neon ? '#ffffff' : trail.color;
+          fxCtx.beginPath();
+          fxCtx.arc(newest.x, newest.y, trail.neon ? 5.2 : 4.2, 0, Math.PI * 2);
+          fxCtx.fill();
+          fxCtx.restore();
+        }
+
+        // Lasso loop preview
+        if (lassoLoop.length > 1) {
+          fxCtx.save();
+          fxCtx.strokeStyle = THEMES[settings.theme]?.accent || '#38bdf8';
+          fxCtx.lineWidth = 2 / zoom;
+          fxCtx.setLineDash([6 / zoom, 5 / zoom]);
+          fxCtx.fillStyle = 'rgba(56, 189, 248, 0.08)';
+          fxCtx.beginPath();
+          fxCtx.moveTo(lassoLoop[0].x, lassoLoop[0].y);
+          for (let i = 1; i < lassoLoop.length; i++) fxCtx.lineTo(lassoLoop[i].x, lassoLoop[i].y);
+          fxCtx.stroke();
+          fxCtx.restore();
+        }
+
+        fxCtx.restore();
+        requestAnimationFrame(renderFxLoop);
+      }
+
+      // ---------- Hit Testing (Eraser, Scribble to Erase, Whole-Stroke Lasso) ----------
+      function distToSegment(px, py, x1, y1, x2, y2) {
+        const dx = x2 - x1, dy = y2 - y1;
+        const lenSq = dx * dx + dy * dy;
+        let t = lenSq === 0 ? 0 : ((px - x1) * dx + (py - y1) * dy) / lenSq;
+        t = Math.max(0, Math.min(1, t));
+        return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+      }
+
+      function getStrokeSegments(s) {
+        const segs = [];
+        if (s.kind === 'pen' || s.kind === 'highlighter') {
+          for (let i = 1; i < s.points.length; i++) {
+            segs.push([s.points[i - 1].x, s.points[i - 1].y, s.points[i].x, s.points[i].y]);
+          }
+          if (s.points.length === 1) {
+            const p = s.points[0];
+            segs.push([p.x, p.y, p.x, p.y]);
+          }
+        } else if (s.kind === 'shape') {
+          if (s.shape === 'line' || s.shape === 'arrow') {
+            segs.push([s.x1, s.y1, s.x2, s.y2]);
+          } else if (s.shape === 'rect') {
+            const l = Math.min(s.x1, s.x2), r = Math.max(s.x1, s.x2);
+            const t = Math.min(s.y1, s.y2), b = Math.max(s.y1, s.y2);
+            segs.push([l, t, r, t], [r, t, r, b], [r, b, l, b], [l, b, l, t]);
+          } else if (s.shape === 'circle') {
+            const cx = (s.x1 + s.x2) / 2, cy = (s.y1 + s.y2) / 2;
+            const rx = Math.abs(s.x2 - s.x1) / 2, ry = Math.abs(s.y2 - s.y1) / 2;
+            for (let i = 0; i < 16; i++) {
+              const a1 = (i / 16) * Math.PI * 2, a2 = ((i + 1) / 16) * Math.PI * 2;
+              segs.push([cx + rx * Math.cos(a1), cy + ry * Math.sin(a1), cx + rx * Math.cos(a2), cy + ry * Math.sin(a2)]);
+            }
+          } else {
+            const pts = getPolygonPoints(s.shape, s.x1, s.y1, s.x2, s.y2);
+            for (let i = 0; i < pts.length; i++) {
+              const next = pts[(i + 1) % pts.length];
+              segs.push([pts[i].x, pts[i].y, next.x, next.y]);
+            }
+          }
+        }
+        return segs;
+      }
+
+      function strokeNearPoint(s, wx, wy, radius) {
+        const b = getStrokeBounds(s);
+        if (wx < b.minX - radius || wx > b.maxX + radius || wy < b.minY - radius || wy > b.maxY + radius) return false;
+        const segs = getStrokeSegments(s);
+        for (const [x1, y1, x2, y2] of segs) {
+          if (distToSegment(wx, wy, x1, y1, x2, y2) <= radius + (s.width || 4) / 2) return true;
+        }
+        return false;
+      }
+
+      function pointInPolygon(x, y, poly) {
+        let inside = false;
+        for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+          const xi = poly[i].x, yi = poly[i].y;
+          const xj = poly[j].x, yj = poly[j].y;
+          const intersect = ((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / ((yj - yi) || 1e-6) + xi);
+          if (intersect) inside = !inside;
+        }
+        return inside;
+      }
+
+      function segmentsIntersect(ax, ay, bx, by, cx, cy, dx, dy) {
+        function ccw(p1x, p1y, p2x, p2y, p3x, p3y) {
+          return (p3y - p1y) * (p2x - p1x) > (p2y - p1y) * (p3x - p1x);
+        }
+        return (ccw(ax, ay, cx, cy, dx, dy) !== ccw(bx, by, cx, cy, dx, dy)) &&
+               (ccw(ax, ay, bx, by, cx, cy) !== ccw(ax, ay, bx, by, dx, dy));
+      }
+
+      // Lasso selects every line it touches as a whole!
+      function lassoTouchesStroke(s, loop) {
+        if (loop.length < 3) return false;
+        const segs = getStrokeSegments(s);
+        // Check if any vertex is inside lasso
+        for (const [x1, y1, x2, y2] of segs) {
+          if (pointInPolygon(x1, y1, loop) || pointInPolygon(x2, y2, loop)) return true;
+          // Check if stroke segment intersects any lasso segment
+          for (let i = 0; i < loop.length; i++) {
+            const p1 = loop[i];
+            const p2 = loop[(i + 1) % loop.length];
+            if (segmentsIntersect(x1, y1, x2, y2, p1.x, p1.y, p2.x, p2.y)) return true;
+          }
+        }
+        return false;
+      }
+
+      function eraseAt(wx, wy, radius = 16 / zoom, autoSwitchIfEmpty = true) {
+        const before = strokes.length;
+        const kept = strokes.filter(s => !strokeNearPoint(s, wx, wy, radius));
+        if (kept.length !== before) {
+          strokes = kept;
+          renderMain();
+          if (autoSwitchIfEmpty && strokes.length === 0) {
+            setTool('use-screen', true);
+            showToast('Screen empty — switched to Use Screen');
+          }
+          return true;
+        }
+        return false;
+      }
+
+      function translateStroke(s, dx, dy) {
+        if (s.kind === 'pen' || s.kind === 'highlighter') {
+          s.points = s.points.map(p => ({ x: p.x + dx, y: p.y + dy }));
+        } else if (s.kind === 'shape') {
+          s.x1 += dx; s.y1 += dy; s.x2 += dx; s.y2 += dy;
+        }
+      }
+
+      function updateLassoBar() {
+        const count = selectedStrokeIds.size;
+        lassoCount.textContent = count;
+        lassoBar.classList.toggle('show', count > 0);
+      }
+
+      // ---------- Multi-touch & Pointer Events (Two-Finger Screen Move!) ----------
+      function getPinchInfo() {
+        const pts = Array.from(activePointers.values());
+        const dx = pts[1].x - pts[0].x;
+        const dy = pts[1].y - pts[0].y;
+        return {
+          dist: Math.hypot(dx, dy) || 1,
+          midX: (pts[0].x + pts[1].x) / 2,
+          midY: (pts[0].y + pts[1].y) / 2,
+        };
+      }
+
+      drawCanvas.addEventListener('pointerdown', (e) => {
+        if (currentTool === 'use-screen') return;
+        stylePopover.classList.remove('open');
+        shapesPopover.classList.remove('open');
+
+        drawCanvas.setPointerCapture(e.pointerId);
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+        // TWO-FINGER SCREEN MOVE (Pan & Pinch Zoom)
+        if (activePointers.size === 2) {
+          // Cancel any accidental single-finger stroke started milliseconds before 2nd finger landed
+          if (activeStroke && activeStroke.points.length < 5) {
+            activeStroke = null;
+          }
+          activeShapeStart = null;
+          activeShapeEnd = null;
+          lassoLoop = [];
+          isTwoFingerGesture = true;
+          const info = getPinchInfo();
+          lastPinchDist = info.dist;
+          lastPinchMid = { x: info.midX, y: info.midY };
+          modeBadge.textContent = 'Moving Screen';
+          renderMain();
+          return;
+        }
+
+        if (activePointers.size > 2) return;
+
+        // Desktop Pan: Space+Drag, Middle mouse, or Move tool
+        if (spacePressed || e.button === 1 || currentTool === 'pan') {
+          isSinglePanning = true;
+          lastPanPoint = { x: e.clientX, y: e.clientY };
+          return;
+        }
+
+        // Right-click opens 8-way radial shortcut ring
+        if (e.button === 2) {
+          openRadialMenu(e.clientX, e.clientY);
+          return;
+        }
+
+        const wp = screenToWorld(e.clientX, e.clientY);
+
+        if (currentTool === 'pen' || currentTool === 'highlighter') {
+          scribbleDirectionChanges = 0;
+          lastScribbleDx = 0;
+          scribbleCheckActive = false;
+          activeStroke = {
+            id: nextStrokeId++,
+            kind: currentTool,
+            color: penColor,
+            width: currentTool === 'highlighter' ? Math.max(14, strokeWidth * 2.6) : strokeWidth,
+            taper: currentTool === 'pen' ? (settings.penTaper / 100) : 0,
+            points: [wp],
+          };
+          renderMain();
+        } else if (currentTool === 'eraser') {
+          pushUndo();
+          eraseAt(wp.x, wp.y, Math.max(14, strokeWidth * 2) / zoom, true);
+        } else if (currentTool === 'laser') {
+          activeLaser = {
+            color: penColor === '#111827' || penColor === '#ffffff' ? '#ff2d55' : penColor,
+            neon: settings.neonGlow,
+            active: true,
+            releasedAt: null,
+            points: [{ x: wp.x, y: wp.y }],
+          };
+          laserTrails.push(activeLaser);
+        } else if (currentTool === 'shape') {
+          activeShapeStart = wp;
+          activeShapeEnd = wp;
+          renderMain();
+        } else if (currentTool === 'lasso') {
+          // If clicking inside existing selection box, drag the whole selection!
+          const b = getSelectionBounds();
+          if (b && wp.x >= b.minX - 10 && wp.x <= b.maxX + 10 && wp.y >= b.minY - 10 && wp.y <= b.maxY + 10) {
+            isDraggingSelection = true;
+            selectionDragStart = wp;
+            selectionOrigSnapshot = JSON.parse(JSON.stringify(strokes));
+            pushUndo();
+          } else {
+            selectedStrokeIds.clear();
+            updateLassoBar();
+            lassoLoop = [wp];
+          }
+        }
+      });
+
+      drawCanvas.addEventListener('pointermove', (e) => {
+        if (!activePointers.has(e.pointerId)) return;
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+        // TWO-FINGER PAN & PINCH-ZOOM
+        if (isTwoFingerGesture && activePointers.size >= 2) {
+          const info = getPinchInfo();
+          const scaleFactor = info.dist / (lastPinchDist || info.dist);
+          const nextZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom * scaleFactor));
+
+          // Zoom around the midpoint between the two fingers
+          const worldMidX = (lastPinchMid.x - panX) / zoom;
+          const worldMidY = (lastPinchMid.y - panY) / zoom;
+          zoom = nextZoom;
+          panX = info.midX - worldMidX * zoom;
+          panY = info.midY - worldMidY * zoom;
+
+          lastPinchDist = info.dist;
+          lastPinchMid = { x: info.midX, y: info.midY };
+          applyWorldTransform();
+          return;
+        }
+
+        if (isSinglePanning && lastPanPoint) {
+          panX += e.clientX - lastPanPoint.x;
+          panY += e.clientY - lastPanPoint.y;
+          lastPanPoint = { x: e.clientX, y: e.clientY };
+          applyWorldTransform();
+          return;
+        }
+
+        const rawSamples = (typeof e.getCoalescedEvents === 'function') ? e.getCoalescedEvents() : null;
+        const samples = (rawSamples && rawSamples.length > 0) ? rawSamples : [e];
+        const wp = screenToWorld(e.clientX, e.clientY);
+
+        if (activeStroke) {
+          const smoothFactor = (settings.penSmoothness / 100) * 0.48; // balanced: zero lag + silky curves
+          const minDist = (0.7 + (settings.penSmoothness / 100) * 0.9) / zoom;
+
+          for (const se of samples) {
+            const sp = screenToWorld(se.clientX, se.clientY);
+            const prev = activeStroke.points[activeStroke.points.length - 1];
+            const dist = Math.hypot(sp.x - prev.x, sp.y - prev.y);
+            if (dist < minDist) continue;
+
+            // Real-time EMA smoothing keeps fast writing silky without lag
+            const nx = prev.x + (sp.x - prev.x) * (1 - smoothFactor);
+            const ny = prev.y + (sp.y - prev.y) * (1 - smoothFactor);
+            const dx = nx - prev.x;
+            activeStroke.points.push({ x: nx, y: ny });
+
+            // Scribble-to-erase detection (rapid back-and-forth horizontal/diagonal motion over existing strokes)
+            if (settings.scribbleToErase && currentTool === 'pen' && strokes.length > 0 && Math.abs(dx) > 3) {
+              const sign = Math.sign(dx);
+              if (lastScribbleDx !== 0 && sign !== lastScribbleDx) {
+                scribbleDirectionChanges++;
+              }
+              lastScribbleDx = sign;
+              if (scribbleDirectionChanges >= 4) {
+                if (!scribbleCheckActive) {
+                  scribbleCheckActive = true;
+                  pushUndo();
+                  showToast('Scribble to erase!');
+                  triggerHaptic();
+                }
+                const b = getStrokeBounds(activeStroke);
+                const before = strokes.length;
+                strokes = strokes.filter(s => {
+                  const sb = getStrokeBounds(s);
+                  const overlaps = !(sb.maxX < b.minX || sb.minX > b.maxX || sb.maxY < b.minY || sb.minY > b.maxY);
+                  if (!overlaps) return true;
+                  return !activeStroke.points.some(pt => strokeNearPoint(s, pt.x, pt.y, 12 / zoom));
+                });
+                if (strokes.length !== before) markCacheDirty();
+              }
+            }
+          }
+          scheduleRender();
+        } else if (currentTool === 'eraser' && activePointers.size === 1) {
+          eraseAt(wp.x, wp.y, Math.max(14, strokeWidth * 2) / zoom, true);
+        } else if (activeLaser) {
+          const smoothFactor = (settings.penSmoothness / 100) * 0.45;
+          for (const se of samples) {
+            const sp = screenToWorld(se.clientX, se.clientY);
+            const prev = activeLaser.points[activeLaser.points.length - 1];
+            if (Math.hypot(sp.x - prev.x, sp.y - prev.y) < 0.8 / zoom) continue;
+            activeLaser.points.push({
+              x: prev.x + (sp.x - prev.x) * (1 - smoothFactor),
+              y: prev.y + (sp.y - prev.y) * (1 - smoothFactor)
+            });
+          }
+        } else if (activeShapeStart) {
+          activeShapeEnd = wp;
+          scheduleRender();
+        } else if (isDraggingSelection && selectionDragStart && selectionOrigSnapshot) {
+          const dx = wp.x - selectionDragStart.x;
+          const dy = wp.y - selectionDragStart.y;
+          strokes = JSON.parse(JSON.stringify(selectionOrigSnapshot));
+          for (const s of strokes) {
+            if (selectedStrokeIds.has(s.id)) translateStroke(s, dx, dy);
+          }
+          markCacheDirty();
+          scheduleRender();
+        } else if (currentTool === 'lasso' && lassoLoop.length > 0) {
+          lassoLoop.push(wp);
+        }
+      });
+
+      function endPointer(e) {
+        activePointers.delete(e.pointerId);
+
+        if (isTwoFingerGesture) {
+          if (activePointers.size < 2) {
+            isTwoFingerGesture = false;
+            lastPinchMid = null;
+            modeBadge.textContent = currentTool === 'shape' ? `Shape · ${capitalize(currentShape)}` : capitalize(currentTool);
+          }
+          return;
+        }
+
+        if (isSinglePanning) {
+          isSinglePanning = false;
+          lastPanPoint = null;
+          return;
+        }
+
+        if (activeStroke) {
+          if (!scribbleCheckActive) {
+            pushUndo();
+            strokes.push(activeStroke);
+          } else if (strokes.length === 0) {
+            setTool('use-screen', true);
+            showToast('Screen empty — switched to Use Screen');
+          }
+          activeStroke = null;
+          scribbleCheckActive = false;
+          renderMain();
+        } else if (activeLaser) {
+          activeLaser.active = false;
+          activeLaser.releasedAt = performance.now();
+          activeLaser = null;
+        } else if (activeShapeStart && activeShapeEnd) {
+          const dist = Math.hypot(activeShapeEnd.x - activeShapeStart.x, activeShapeEnd.y - activeShapeStart.y);
+          if (dist > 4) {
+            pushUndo();
+            strokes.push({
+              id: nextStrokeId++,
+              kind: 'shape',
+              shape: currentShape,
+              x1: activeShapeStart.x, y1: activeShapeStart.y,
+              x2: activeShapeEnd.x, y2: activeShapeEnd.y,
+              color: penColor, width: strokeWidth, fill: fillShape,
+            });
+          }
+          activeShapeStart = null;
+          activeShapeEnd = null;
+          renderMain();
+        } else if (isDraggingSelection) {
+          isDraggingSelection = false;
+          selectionDragStart = null;
+          selectionOrigSnapshot = null;
+        } else if (currentTool === 'lasso' && lassoLoop.length > 2) {
+          selectedStrokeIds.clear();
+          for (const s of strokes) {
+            if (lassoTouchesStroke(s, lassoLoop)) selectedStrokeIds.add(s.id);
+          }
+          lassoLoop = [];
+          updateLassoBar();
+          if (selectedStrokeIds.size > 0) {
+            showToast(`Selected ${selectedStrokeIds.size} whole stroke${selectedStrokeIds.size > 1 ? 's' : ''} — drag to move`);
+            triggerHaptic();
+          }
+          renderMain();
+        } else {
+          lassoLoop = [];
+        }
+      }
+
+      drawCanvas.addEventListener('pointerup', endPointer);
+      drawCanvas.addEventListener('pointercancel', endPointer);
+      drawCanvas.addEventListener('contextmenu', e => e.preventDefault());
+
+      // Wheel zoom / trackpad pinch support
+      viewport.addEventListener('wheel', (e) => {
+        if (currentTool === 'use-screen' && !e.ctrlKey && !e.metaKey) return;
+        e.preventDefault();
+        if (e.ctrlKey || e.metaKey) {
+          const zoomFactor = e.deltaY < 0 ? 1.09 : 0.92;
+          const nextZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom * zoomFactor));
+          const wx = (e.clientX - panX) / zoom;
+          const wy = (e.clientY - panY) / zoom;
+          zoom = nextZoom;
+          panX = e.clientX - wx * zoom;
+          panY = e.clientY - wy * zoom;
+          applyWorldTransform();
+        } else {
+          panX -= e.deltaX;
+          panY -= e.deltaY;
+          applyWorldTransform();
+        }
+      }, { passive: false });
+
+      // ---------- Send Screen (Export PNG + Apply Drawing After Sending) ----------
+      async function sendScreen() {
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        const out = document.createElement('canvas');
+        out.width = w;
+        out.height = h;
+        const ctx = out.getContext('2d');
+
+        // Background color
+        const p = PAPER_COLORS.find(c => c.id === settings.paperColor) || PAPER_COLORS[0];
+        ctx.fillStyle = p.hex;
+        ctx.fillRect(0, 0, w, h);
+
+        // Include live screen share frame if active
+        if (screenShareStream && screenShareVideo.videoWidth > 0) {
+          try {
+            ctx.drawImage(screenShareVideo, 0, 0, w, h);
+          } catch (_) {}
+        }
+
+        // Include uploaded image if visible
+        if (uploadedImageBackdrop.style.display === 'block' && uploadedImageBackdrop.complete) {
+          try {
+            const rect = uploadedImageBackdrop.getBoundingClientRect();
+            ctx.drawImage(uploadedImageBackdrop, rect.left, rect.top, rect.width, rect.height);
+          } catch (_) {}
+        }
+
+        // Composite drawings
+        ctx.save();
+        ctx.translate(panX, panY);
+        ctx.scale(zoom, zoom);
+        for (const s of strokes) drawStroke(ctx, s);
+        ctx.restore();
+
+        const blob = await new Promise(res => out.toBlob(res, 'image/png'));
+        if (!blob) { showToast('Could not export screen'); return; }
+
+        let shared = false;
+        if (navigator.canShare) {
+          try {
+            const file = new File([blob], 'overpen-screen.png', { type: 'image/png' });
+            if (navigator.canShare({ files: [file] })) {
+              await navigator.share({ files: [file], title: 'OverPen Markup' });
+              shared = true;
+            }
+          } catch (_) {}
+        }
+        if (!shared) {
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `overpen-${Date.now()}.png`;
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1500);
+        }
+
+        // Apply Drawing after sending preference: Keep | Hide | Clear
+        if (settings.drawingAfterSending === 'hide') {
+          hideDrawings();
+          showToast('Screen sent · Drawings hidden');
+        } else if (settings.drawingAfterSending === 'clear') {
+          if (strokes.length > 0) {
+            pushUndo();
+            strokes = [];
+            selectedStrokeIds.clear();
+            updateLassoBar();
+            renderMain();
+          }
+          showToast('Screen sent · Drawings cleared');
+        } else {
+          showToast('Screen sent · Drawings kept');
+        }
+      }
+
+      // ---------- Hide Drawings / Hide Toolbar / Close OverPen ----------
+      function hideDrawings() {
+        drawingsHidden = true;
+        showDrawingsPill.classList.remove('hidden');
+        setTool('use-screen', true);
+        renderMain();
+      }
+
+      function showDrawings() {
+        drawingsHidden = false;
+        showDrawingsPill.classList.add('hidden');
+        setTool('pen', true);
+        renderMain();
+      }
+
+      function toggleHideToolbar() {
+        toolbarHidden = !toolbarHidden;
+        applyToolbarAppearance();
+        showToast(toolbarHidden ? 'Toolbar hidden — press H or tap Show toolbar' : 'Toolbar restored');
+      }
+
+      function requestCloseOverPen() {
+        closeDrawer();
+        if (strokes.length > 0) {
+          confirmTitle.textContent = 'Close OverPen?';
+          confirmMessage.textContent = 'You have a drawing on the screen. Tap Close OverPen again so it is not deleted by mistake.';
+          closeConfirmPending = () => {
+            closedOverlay.classList.add('open');
+          };
+          confirmModal.classList.add('open');
+        } else {
+          closedOverlay.classList.add('open');
+        }
+      }
+
+      // ---------- 8-Direction Radial Ring (Pen Shortcuts) ----------
+      const RADIAL_ACTIONS = [
+        { label: 'Pen', icon: 'pen-tool', fn: () => setTool('pen') },
+        { label: 'Mark', icon: 'highlighter', fn: () => setTool('highlighter') },
+        { label: 'Erase', icon: 'eraser', fn: () => setTool('eraser') },
+        { label: 'Laser', icon: 'sparkles', fn: () => setTool('laser') },
+        { label: 'Move', icon: 'move', fn: () => setTool('pan') },
+        { label: 'Shape', icon: 'hexagon', fn: () => { setTool('shape'); shapesPopover.classList.add('open'); } },
+        { label: 'Lasso', icon: 'lasso', fn: () => setTool('lasso') },
+        { label: 'Use', icon: 'hand', fn: () => setTool('use-screen') },
+      ];
+
+      function buildRadialItems() {
+        radialCenter.querySelectorAll('.radial-item').forEach(el => el.remove());
+        const cx = 114, cy = 114, r = 84;
+        RADIAL_ACTIONS.forEach((act, idx) => {
+          const angle = (-Math.PI / 2) + (idx * 2 * Math.PI) / 8; // 4 cardinal + 4 diagonal = 8 directions
+          const x = cx + r * Math.cos(angle);
+          const y = cy + r * Math.sin(angle);
+          const btn = document.createElement('button');
+          btn.className = 'radial-item';
+          btn.style.left = x + 'px';
+          btn.style.top = y + 'px';
+          btn.innerHTML = `<i data-lucide="${act.icon}"></i><span>${act.label}</span>`;
+          btn.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            triggerHaptic(btn);
+            act.fn();
+            radialMenu.classList.remove('open');
+          });
+          radialCenter.appendChild(btn);
+        });
+        renderIcons(radialCenter);
+      }
+
+      function openRadialMenu(cx, cy) {
+        const clampedX = Math.max(130, Math.min(window.innerWidth - 130, cx));
+        const clampedY = Math.max(130, Math.min(window.innerHeight - 130, cy));
+        radialCenter.style.left = clampedX + 'px';
+        radialCenter.style.top = clampedY + 'px';
+        buildRadialItems();
+        radialMenu.classList.add('open');
+        triggerHaptic();
+      }
+
+      radialMenu.addEventListener('click', () => radialMenu.classList.remove('open'));
+
+      // ---------- Live Screen Share & Bookmarklet ----------
+      async function toggleScreenShare() {
+        if (screenShareStream) {
+          screenShareStream.getTracks().forEach(t => t.stop());
+          screenShareStream = null;
+          screenShareVideo.srcObject = null;
+          screenShareVideo.style.display = 'none';
+          applyPaperAndBackdrop();
+          showToast('Screen share stopped');
+          renderDrawer();
+          return;
+        }
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+          showToast('Screen capture is not supported in this browser preview. Use Image Upload or Bookmarklet.');
+          return;
+        }
+        try {
+          const stream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+          screenShareStream = stream;
+          screenShareVideo.srcObject = stream;
+          screenShareVideo.style.display = 'block';
+          stream.getVideoTracks()[0].addEventListener('ended', () => {
+            screenShareStream = null;
+            screenShareVideo.style.display = 'none';
+            applyPaperAndBackdrop();
+          });
+          applyPaperAndBackdrop();
+          showToast('Live app overlay active — draw over anything!');
+          closeDrawer();
+        } catch (err) {
+          showToast('Screen share cancelled or blocked by browser permissions');
+        }
+      }
+
+      const BOOKMARKLET_CODE = `javascript:(function(){if(document.getElementById('opOv')){document.getElementById('opOv').remove();return;}var c=document.createElement('canvas');c.id='opOv';c.width=innerWidth;c.height=innerHeight;c.style='position:fixed;inset:0;z-index:2147483647;touch-action:none;cursor:crosshair';document.body.appendChild(c);var x=c.getContext('2d'),d=0;x.strokeStyle='#0ea5e9';x.lineWidth=4;x.lineCap='round';c.onpointerdown=function(e){d=1;x.beginPath();x.moveTo(e.clientX,e.clientY)};c.onpointermove=function(e){if(!d)return;x.lineTo(e.clientX,e.clientY);x.stroke()};c.onpointerup=function(){d=0}})();`;
+
+      function copyText(text) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(() => showToast('Copied to clipboard')).catch(() => fallbackCopy(text));
+        } else {
+          fallbackCopy(text);
+        }
+      }
+      function fallbackCopy(text) {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand('copy'); showToast('Copied to clipboard'); } catch (_) { showToast('Select and copy manually'); }
+        ta.remove();
+      }
+
+      // ---------- Slide-over Drawer (More & Settings with Back Button Stack) ----------
+      function openDrawer(view = 'root') {
+        drawerStack = [view];
+        renderDrawer();
+        drawerBackdrop.classList.add('open');
+        moreDrawer.classList.add('open');
+      }
+
+      function pushDrawerView(view) {
+        drawerStack.push(view);
+        renderDrawer();
+      }
+
+      function popDrawerView() {
+        if (drawerStack.length > 1) {
+          drawerStack.pop();
+          renderDrawer();
+        }
+      }
+
+      function closeDrawer() {
+        drawerBackdrop.classList.remove('open');
+        moreDrawer.classList.remove('open');
+      }
+
+      function toggleHtml(on) {
+        return `<button class="switch ${on ? 'on' : ''}" type="button"></button>`;
+      }
+
+      function renderDrawer() {
+        const view = drawerStack[drawerStack.length - 1];
+        drawerBackBtn.classList.toggle('hidden', drawerStack.length <= 1);
+        drawerContent.innerHTML = '';
+
+        if (view === 'root') {
+          drawerTitle.textContent = 'More';
+          drawerContent.innerHTML = `
+            <div class="text-[11px] uppercase tracking-wider font-semibold text-gray-400 px-1 mb-1">Quick Actions</div>
+            <button class="drawer-row" id="drSendScreen">
+              <div class="flex items-center gap-3"><i data-lucide="share" class="w-4 h-4"></i><div><div class="text-sm font-semibold">Send screen</div><div class="text-xs text-gray-400">Share marked screen in one tap</div></div></div>
+              <i data-lucide="chevron-right" class="w-4 h-4 opacity-50"></i>
+            </button>
+            <button class="drawer-row" id="drHideDrawings">
+              <div class="flex items-center gap-3"><i data-lucide="${drawingsHidden ? 'eye' : 'eye-off'}" class="w-4 h-4"></i><div><div class="text-sm font-semibold">${drawingsHidden ? 'Show drawings' : 'Hide drawings'}</div><div class="text-xs text-gray-400">Remove without deleting &amp; use app underneath</div></div></div>
+            </button>
+            <button class="drawer-row" id="drEraseAll">
+              <div class="flex items-center gap-3"><i data-lucide="trash-2" class="w-4 h-4 text-rose-400"></i><div><div class="text-sm font-semibold">Erase all</div><div class="text-xs text-gray-400">Clears canvas &amp; switches to Use Screen</div></div></div>
+            </button>
+
+            <div class="text-[11px] uppercase tracking-wider font-semibold text-gray-400 px-1 mt-4 mb-1">Works Over Any App</div>
+            <button class="drawer-row" id="drOverlaySource">
+              <div class="flex items-center gap-3"><i data-lucide="layers" class="w-4 h-4" style="color:var(--op-accent)"></i><div><div class="text-sm font-semibold">Overlay source &amp; Paper color</div><div class="text-xs text-gray-400">Live screen share, image upload, bookmarklet, 6 papers</div></div></div>
+              <i data-lucide="chevron-right" class="w-4 h-4 opacity-50"></i>
+            </button>
+
+            <div class="text-[11px] uppercase tracking-wider font-semibold text-gray-400 px-1 mt-4 mb-1">Settings</div>
+            <button class="drawer-row" id="drDrawingSettings">
+              <div class="flex items-center gap-3"><i data-lucide="sliders-horizontal" class="w-4 h-4"></i><div><div class="text-sm font-semibold">Drawing settings</div><div class="text-xs text-gray-400">Laser, Scribble erase, Vibration, After send</div></div></div>
+              <i data-lucide="chevron-right" class="w-4 h-4 opacity-50"></i>
+            </button>
+            <button class="drawer-row" id="drPersonalize">
+              <div class="flex items-center gap-3"><i data-lucide="palette" class="w-4 h-4"></i><div><div class="text-sm font-semibold">Personalize</div><div class="text-xs text-gray-400">See-through toolbar, Safe theme, Colors, Widget</div></div></div>
+              <i data-lucide="chevron-right" class="w-4 h-4 opacity-50"></i>
+            </button>
+
+            <div class="pt-3 mt-2 border-t border-white/10 space-y-2">
+              <button class="drawer-row" id="drHideToolbar">
+                <div class="flex items-center gap-3"><i data-lucide="panel-bottom-close" class="w-4 h-4"></i><div><div class="text-sm font-semibold">Hide toolbar</div><div class="text-xs text-gray-400">Keep drawing; tap Show toolbar or H to restore</div></div></div>
+              </button>
+              <button class="drawer-row hover:!border-rose-500/40" id="drCloseOverPen">
+                <div class="flex items-center gap-3"><i data-lucide="x-circle" class="w-4 h-4 text-rose-400"></i><div><div class="text-sm font-semibold text-rose-300">Close OverPen</div><div class="text-xs text-gray-400">Asks before closing if a drawing exists</div></div></div>
+              </button>
+            </div>
+          `;
+          drawerContent.querySelector('#drSendScreen').onclick = () => { closeDrawer(); sendScreen(); };
+          drawerContent.querySelector('#drHideDrawings').onclick = () => {
+            closeDrawer();
+            if (drawingsHidden) showDrawings(); else hideDrawings();
+          };
+          drawerContent.querySelector('#drEraseAll').onclick = () => {
+            if (strokes.length > 0) {
+              pushUndo();
+              strokes = [];
+              selectedStrokeIds.clear();
+              updateLassoBar();
+              renderMain();
+            }
+            setTool('use-screen', true);
+            closeDrawer();
+            showToast('All erased — switched to Use Screen');
+          };
+          drawerContent.querySelector('#drOverlaySource').onclick = () => pushDrawerView('overlay');
+          drawerContent.querySelector('#drDrawingSettings').onclick = () => pushDrawerView('drawing');
+          drawerContent.querySelector('#drPersonalize').onclick = () => pushDrawerView('personalize');
+          drawerContent.querySelector('#drHideToolbar').onclick = () => { closeDrawer(); toggleHideToolbar(); };
+          drawerContent.querySelector('#drCloseOverPen').onclick = requestCloseOverPen;
+        } else if (view === 'overlay') {
+          drawerTitle.textContent = 'Overlay & Paper Color';
+          const paperGrid = PAPER_COLORS.map(p => `
+            <button class="p-2.5 rounded-xl border text-left cursor-pointer transition paper-opt ${settings.paperColor === p.id ? 'ring-2 ring-sky-400 border-sky-400' : 'border-white/10'}" data-paper="${p.id}" style="background:${p.hex}; color:${p.id === 'black' || p.id === 'darkgreen' ? '#fff' : '#0f172a'}">
+              <div class="text-xs font-bold">${p.label}</div>
+              <div class="text-[10px] opacity-70">${p.tier}</div>
+            </button>
+          `).join('');
+
+          drawerContent.innerHTML = `
+            <button class="drawer-row" id="drShareLiveBtn">
+              <div class="flex items-center gap-3"><i data-lucide="screen-share" class="w-4 h-4" style="color:var(--op-accent)"></i><div><div class="text-sm font-semibold">${screenShareStream ? 'Stop live screen share' : 'Share any app / window live'}</div><div class="text-xs text-gray-400">Annotate directly over another app or tab</div></div></div>
+            </button>
+            <button class="drawer-row" id="drUploadImgBtn">
+              <div class="flex items-center gap-3"><i data-lucide="image-plus" class="w-4 h-4"></i><div><div class="text-sm font-semibold">Upload screenshot / image</div><div class="text-xs text-gray-400">Mark up any photo or document page</div></div></div>
+            </button>
+            ${uploadedImageBackdrop.style.display === 'block' ? `
+              <button class="drawer-row" id="drClearImgBtn">
+                <div class="flex items-center gap-3"><i data-lucide="x" class="w-4 h-4 text-rose-400"></i><div class="text-sm font-semibold">Remove uploaded image</div></div>
+              </button>` : ''}
+
+            <div class="drawer-row" id="drToggleDemo">
+              <div><div class="text-sm font-semibold">Sample interactive app</div><div class="text-xs text-gray-400">Show clickable mock app underneath</div></div>
+              ${toggleHtml(settings.showDemoApp)}
+            </div>
+
+            <div class="pt-2">
+              <div class="text-xs font-semibold text-gray-300 mb-2">Paper color (6 colors)</div>
+              <div class="grid grid-cols-3 gap-2">${paperGrid}</div>
+            </div>
+
+            <div class="mt-4 p-3 rounded-xl bg-white/5 border border-white/10 space-y-2">
+              <div class="text-xs font-bold">Use on any webpage (Bookmarklet)</div>
+              <p class="text-[11px] text-gray-400">A regular website cannot draw over native OS apps directly due to browser security. For any webpage in your browser, copy this quick overlay bookmarklet:</p>
+              <button id="copyBookmarkletBtn" class="w-full py-2 rounded-lg text-xs font-bold cursor-pointer" style="background:var(--op-accent); color:var(--op-accent-text);">Copy Overlay Bookmarklet</button>
+            </div>
+          `;
+          drawerContent.querySelector('#drShareLiveBtn').onclick = toggleScreenShare;
+          drawerContent.querySelector('#drUploadImgBtn').onclick = () => imageUploadInput.click();
+          const clrBtn = drawerContent.querySelector('#drClearImgBtn');
+          if (clrBtn) clrBtn.onclick = () => {
+            uploadedImageBackdrop.style.display = 'none';
+            uploadedImageBackdrop.src = '';
+            renderDrawer();
+          };
+          drawerContent.querySelector('#drToggleDemo').onclick = () => {
+            settings.showDemoApp = !settings.showDemoApp;
+            saveSettings(); applyPaperAndBackdrop(); renderDrawer();
+          };
+          drawerContent.querySelectorAll('.paper-opt').forEach(btn => {
+            btn.onclick = () => {
+              settings.paperColor = btn.dataset.paper;
+              saveSettings(); applyPaperAndBackdrop(); triggerHaptic(btn); renderDrawer();
+            };
+          });
+          drawerContent.querySelector('#copyBookmarkletBtn').onclick = () => copyText(BOOKMARKLET_CODE);
+        } else if (view === 'drawing') {
+          drawerTitle.textContent = 'Drawing settings';
+          drawerContent.innerHTML = `
+            <div class="p-3.5 rounded-xl bg-white/5 border border-white/10 space-y-2">
+              <div class="text-sm font-semibold">Drawing after sending</div>
+              <div class="text-xs text-gray-400">Choose what happens after Send screen</div>
+              <div class="grid grid-cols-3 gap-1.5 pt-1">
+                ${['keep','hide','clear'].map(opt => `
+                  <button class="py-1.5 rounded-lg text-xs font-semibold cursor-pointer border after-send-opt ${settings.drawingAfterSending === opt ? 'border-transparent' : 'border-white/10 bg-white/5'}" data-opt="${opt}" style="${settings.drawingAfterSending === opt ? 'background:var(--op-accent);color:var(--op-accent-text)' : ''}">
+                    ${capitalize(opt)}
+                  </button>
+                `).join('')}
+              </div>
+            </div>
+
+            <div class="p-3.5 rounded-xl bg-white/5 border border-white/10 space-y-2">
+              <div class="flex justify-between items-center">
+                <div>
+                  <div class="text-sm font-semibold">Laser visibility duration</div>
+                  <div class="text-xs text-gray-400">Stays visible while touching; fades after lift (0.5 s+ in 0.1 s steps)</div>
+                </div>
+                <span class="text-sm font-bold" id="drLaserVal" style="color:var(--op-accent)">${settings.laserDuration.toFixed(1)} s</span>
+              </div>
+              <input id="drLaserSlider" type="range" min="0.5" max="5.0" step="0.1" value="${settings.laserDuration}" class="w-full" />
+            </div>
+
+            <div class="drawer-row" id="drNeonGlow">
+              <div><div class="text-sm font-semibold">Laser neon glow</div><div class="text-xs text-gray-400">Make the laser pointer glow like neon</div></div>
+              ${toggleHtml(settings.neonGlow)}
+            </div>
+
+            <div class="p-3.5 rounded-xl bg-white/5 border border-white/10 space-y-2">
+              <div class="flex justify-between items-center">
+                <div>
+                  <div class="text-sm font-semibold">Pen taperness</div>
+                  <div class="text-xs text-gray-400">Taper start &amp; end of pen strokes (0% uniform, 100% sharp)</div>
+                </div>
+                <span class="text-sm font-bold" id="drTaperVal" style="color:var(--op-accent)">${settings.penTaper}%</span>
+              </div>
+              <input id="drTaperSlider" type="range" min="0" max="100" step="5" value="${settings.penTaper}" class="w-full" />
+            </div>
+
+            <div class="p-3.5 rounded-xl bg-white/5 border border-white/10 space-y-2">
+              <div class="flex justify-between items-center">
+                <div>
+                  <div class="text-sm font-semibold">Stroke smoothness</div>
+                  <div class="text-xs text-gray-400">Smooths fast handwriting curves in real time</div>
+                </div>
+                <span class="text-sm font-bold" id="drSmoothVal" style="color:var(--op-accent)">${settings.penSmoothness}%</span>
+              </div>
+              <input id="drSmoothSlider" type="range" min="0" max="100" step="5" value="${settings.penSmoothness}" class="w-full" />
+            </div>
+
+            <div class="drawer-row" id="drScribbleErase">
+              <div><div class="text-sm font-semibold">Scribble to erase</div><div class="text-xs text-gray-400">Scribble quickly over writing to erase it</div></div>
+              ${toggleHtml(settings.scribbleToErase)}
+            </div>
+
+            <div class="drawer-row" id="drClearOnFinger">
+              <div><div class="text-sm font-semibold">Clear on finger switch too</div><div class="text-xs text-gray-400">Clear drawings when switching to Use Screen</div></div>
+              ${toggleHtml(settings.clearOnFingerSwitch)}
+            </div>
+
+            <div class="drawer-row" id="drVibration">
+              <div><div class="text-sm font-semibold">Vibration</div><div class="text-xs text-gray-400">Turn touch vibration on or off</div></div>
+              ${toggleHtml(settings.vibration)}
+            </div>
+
+            <button class="drawer-row" id="drOpenRing">
+              <div><div class="text-sm font-semibold">Pen shortcuts (8 directions)</div><div class="text-xs text-gray-400">4 cardinal + 4 diagonal quick-switch ring</div></div>
+              <i data-lucide="compass" class="w-4 h-4" style="color:var(--op-accent)"></i>
+            </button>
+          `;
+
+          drawerContent.querySelectorAll('.after-send-opt').forEach(btn => {
+            btn.onclick = () => {
+              settings.drawingAfterSending = btn.dataset.opt;
+              saveSettings(); triggerHaptic(btn); renderDrawer();
+            };
+          });
+          const sl = drawerContent.querySelector('#drLaserSlider');
+          sl.oninput = () => {
+            settings.laserDuration = parseFloat(sl.value);
+            drawerContent.querySelector('#drLaserVal').textContent = `${settings.laserDuration.toFixed(1)} s`;
+            laserQuickVal.textContent = `${settings.laserDuration.toFixed(1)} s`;
+            saveSettings();
+          };
+          const tsl = drawerContent.querySelector('#drTaperSlider');
+          tsl.oninput = () => {
+            settings.penTaper = parseInt(tsl.value, 10);
+            drawerContent.querySelector('#drTaperVal').textContent = `${settings.penTaper}%`;
+            updateColorDot();
+            saveSettings();
+          };
+          const ssl = drawerContent.querySelector('#drSmoothSlider');
+          ssl.oninput = () => {
+            settings.penSmoothness = parseInt(ssl.value, 10);
+            drawerContent.querySelector('#drSmoothVal').textContent = `${settings.penSmoothness}%`;
+            updateColorDot();
+            saveSettings();
+          };
+          drawerContent.querySelector('#drNeonGlow').onclick = () => {
+            settings.neonGlow = !settings.neonGlow;
+            saveSettings(); triggerHaptic(); renderDrawer();
+          };
+          drawerContent.querySelector('#drScribbleErase').onclick = () => {
+            settings.scribbleToErase = !settings.scribbleToErase;
+            saveSettings(); triggerHaptic(); renderDrawer();
+          };
+          drawerContent.querySelector('#drClearOnFinger').onclick = () => {
+            settings.clearOnFingerSwitch = !settings.clearOnFingerSwitch;
+            saveSettings(); triggerHaptic(); renderDrawer();
+          };
+          drawerContent.querySelector('#drVibration').onclick = () => {
+            settings.vibration = !settings.vibration;
+            saveSettings(); renderDrawer();
+          };
+          drawerContent.querySelector('#drOpenRing').onclick = () => {
+            closeDrawer();
+            openRadialMenu(window.innerWidth / 2, window.innerHeight / 2);
+          };
+        } else if (view === 'personalize') {
+          drawerTitle.textContent = 'Personalize';
+          const themeBtns = Object.entries(THEMES).map(([id, t]) => `
+            <button class="drawer-row theme-opt ${settings.theme === id ? '!border-sky-400' : ''}" data-theme="${id}">
+              <div class="flex items-center gap-3">
+                <span class="w-6 h-6 rounded-full border border-white/30" style="background:${t.accent}"></span>
+                <div>
+                  <div class="text-sm font-semibold">${t.name}</div>
+                  <div class="text-xs text-gray-400">${id === 'safe' ? 'Earlier calm layout with theme colors' : 'Applies custom page & tab colors'}</div>
+                </div>
+              </div>
+              ${settings.theme === id ? '<i data-lucide="check" class="w-4 h-4"></i>' : ''}
+            </button>
+          `).join('');
+
+          drawerContent.innerHTML = `
+            <div class="drawer-row" id="drSeeThrough">
+              <div><div class="text-sm font-semibold">See-through toolbar</div><div class="text-xs text-gray-400">View what is under it; buttons stay clear</div></div>
+              ${toggleHtml(settings.seeThroughToolbar)}
+            </div>
+            <div class="drawer-row" id="drWidgetToggle">
+              <div><div class="text-sm font-semibold">Floating quick widget</div><div class="text-xs text-gray-400">One-tap toggle simulating home screen widget</div></div>
+              ${toggleHtml(settings.showWidget)}
+            </div>
+            <div class="pt-2">
+              <div class="text-xs font-semibold text-gray-300 mb-2">Themes in their own colours</div>
+              <div class="space-y-2">${themeBtns}</div>
+            </div>
+          `;
+          drawerContent.querySelector('#drSeeThrough').onclick = () => {
+            settings.seeThroughToolbar = !settings.seeThroughToolbar;
+            saveSettings(); applyToolbarAppearance(); triggerHaptic(); renderDrawer();
+          };
+          drawerContent.querySelector('#drWidgetToggle').onclick = () => {
+            settings.showWidget = !settings.showWidget;
+            saveSettings(); applyToolbarAppearance(); triggerHaptic(); renderDrawer();
+          };
+          drawerContent.querySelectorAll('.theme-opt').forEach(btn => {
+            btn.onclick = () => {
+              settings.theme = btn.dataset.theme;
+              saveSettings(); applyTheme(); triggerHaptic(btn); renderDrawer();
+            };
+          });
+        }
+
+        renderIcons(drawerContent);
+      }
+
+      // ---------- Wire Up Controls ----------
+      document.querySelectorAll('#toolbar .tool-btn[data-tool]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          triggerHaptic(btn);
+          const t = btn.dataset.tool;
+          if (t === 'shape') {
+            if (currentTool === 'shape') {
+              shapesPopover.classList.toggle('open');
+            } else {
+              setTool('shape');
+              shapesPopover.classList.add('open');
+            }
+          } else {
+            setTool(t);
+          }
+        });
+      });
+
+      document.querySelectorAll('.shape-opt').forEach(btn => {
+        btn.addEventListener('click', () => {
+          currentShape = btn.dataset.shape;
+          setTool('shape');
+          shapesPopover.classList.remove('open');
+          triggerHaptic(btn);
+        });
+      });
+      shapeFillToggle.addEventListener('change', () => { fillShape = shapeFillToggle.checked; });
+      document.getElementById('closeShapesPopover').addEventListener('click', () => shapesPopover.classList.remove('open'));
+
+      styleBtn.addEventListener('click', () => {
+        triggerHaptic(styleBtn);
+        shapesPopover.classList.remove('open');
+        stylePopover.classList.toggle('open');
+      });
+      document.getElementById('closeStylePopover').addEventListener('click', () => stylePopover.classList.remove('open'));
+      customColorInput.addEventListener('input', () => {
+        penColor = customColorInput.value;
+        updateColorDot();
+        renderSwatches();
+      });
+      strokeSizeSlider.addEventListener('input', () => {
+        strokeWidth = parseInt(strokeSizeSlider.value, 10);
+        updateColorDot();
+      });
+      penTaperSlider.addEventListener('input', () => {
+        settings.penTaper = parseInt(penTaperSlider.value, 10);
+        updateColorDot();
+        saveSettings();
+      });
+      penSmoothSlider.addEventListener('input', () => {
+        settings.penSmoothness = parseInt(penSmoothSlider.value, 10);
+        updateColorDot();
+        saveSettings();
+      });
+
+      document.getElementById('radialBtn').addEventListener('click', () => {
+        openRadialMenu(window.innerWidth / 2, window.innerHeight / 2);
+      });
+      document.getElementById('sendScreenBtn').addEventListener('click', () => {
+        triggerHaptic();
+        sendScreen();
+      });
+      document.getElementById('moreBtn').addEventListener('click', () => openDrawer('root'));
+      drawerBackdrop.addEventListener('click', closeDrawer);
+      document.getElementById('drawerCloseBtn').addEventListener('click', closeDrawer);
+      drawerBackBtn.addEventListener('click', popDrawerView);
+
+      restoreToolbarBtn.addEventListener('click', toggleHideToolbar);
+      floatingWidget.addEventListener('click', () => {
+        if (closedOverlay.classList.contains('open')) {
+          closedOverlay.classList.remove('open');
+        } else {
+          toggleHideToolbar();
+        }
+      });
+
+      showDrawingsPill.addEventListener('click', showDrawings);
+      zoomResetBtn.addEventListener('click', resetView);
+
+      document.getElementById('undoBtn').addEventListener('click', () => {
+        if (undoStack.length === 0) return;
+        redoStack.push(JSON.parse(JSON.stringify(strokes)));
+        strokes = undoStack.pop();
+        selectedStrokeIds.clear();
+        updateLassoBar();
+        renderMain();
+        triggerHaptic();
+      });
+      document.getElementById('redoBtn').addEventListener('click', () => {
+        if (redoStack.length === 0) return;
+        undoStack.push(JSON.parse(JSON.stringify(strokes)));
+        strokes = redoStack.pop();
+        renderMain();
+        triggerHaptic();
+      });
+
+      // Lasso bar actions
+      document.getElementById('lassoRecolorBtn').addEventListener('click', () => {
+        pushUndo();
+        for (const s of strokes) if (selectedStrokeIds.has(s.id)) s.color = penColor;
+        renderMain();
+        showToast('Applied color to selection');
+      });
+      document.getElementById('lassoDuplicateBtn').addEventListener('click', () => {
+        pushUndo();
+        const clones = [];
+        const newIds = new Set();
+        for (const s of strokes) {
+          if (selectedStrokeIds.has(s.id)) {
+            const c = JSON.parse(JSON.stringify(s));
+            c.id = nextStrokeId++;
+            translateStroke(c, 24 / zoom, 24 / zoom);
+            clones.push(c);
+            newIds.add(c.id);
+          }
+        }
+        strokes.push(...clones);
+        selectedStrokeIds = newIds;
+        updateLassoBar();
+        renderMain();
+      });
+      document.getElementById('lassoDeleteBtn').addEventListener('click', () => {
+        pushUndo();
+        strokes = strokes.filter(s => !selectedStrokeIds.has(s.id));
+        selectedStrokeIds.clear();
+        updateLassoBar();
+        renderMain();
+        if (strokes.length === 0) {
+          setTool('use-screen', true);
+          showToast('Screen empty — switched to Use Screen');
+        }
+      });
+      document.getElementById('lassoDoneBtn').addEventListener('click', () => {
+        selectedStrokeIds.clear();
+        updateLassoBar();
+        renderMain();
+      });
+
+      // Image upload handler
+      imageUploadInput.addEventListener('change', (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          uploadedImageBackdrop.src = reader.result;
+          uploadedImageBackdrop.style.display = 'block';
+          closeDrawer();
+          showToast('Image loaded — ready to annotate');
+        };
+        reader.readAsDataURL(file);
+        e.target.value = '';
+      });
+
+      // Demo app button
+      document.getElementById('demoCounterBtn').addEventListener('click', () => {
+        demoClicks++;
+        document.getElementById('demoCounterVal').textContent = demoClicks;
+        triggerHaptic();
+      });
+
+      // Confirm modal
+      document.getElementById('confirmCancelBtn').addEventListener('click', () => {
+        confirmModal.classList.remove('open');
+        closeConfirmPending = null;
+      });
+      document.getElementById('confirmOkBtn').addEventListener('click', () => {
+        confirmModal.classList.remove('open');
+        if (closeConfirmPending) closeConfirmPending();
+        closeConfirmPending = null;
+      });
+      document.getElementById('reopenBtn').addEventListener('click', () => {
+        closedOverlay.classList.remove('open');
+      });
+
+      // Keyboard shortcuts
+      window.addEventListener('keydown', (e) => {
+        if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+        if (e.code === 'Space' && !spacePressed) {
+          spacePressed = true;
+          drawCanvas.classList.add('pan-cursor');
+        }
+        if (e.key.toLowerCase() === 'h') toggleHideToolbar();
+        if (e.key.toLowerCase() === 'q') openRadialMenu(window.innerWidth / 2, window.innerHeight / 2);
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+          e.preventDefault();
+          document.getElementById('undoBtn').click();
+        }
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+          e.preventDefault();
+          document.getElementById('redoBtn').click();
+        }
+        if (e.key === 'Escape') {
+          radialMenu.classList.remove('open');
+          stylePopover.classList.remove('open');
+          shapesPopover.classList.remove('open');
+          closeDrawer();
+        }
+      });
+      window.addEventListener('keyup', (e) => {
+        if (e.code === 'Space') {
+          spacePressed = false;
+          if (currentTool !== 'pan') drawCanvas.classList.remove('pan-cursor');
+        }
+      });
+
+      window.addEventListener('resize', resizeCanvases);
+
+      // ---------- Init ----------
+      applyTheme();
+      applyPaperAndBackdrop();
+      applyToolbarAppearance();
+      updateColorDot();
+      renderSwatches();
+      resizeCanvases();
+      renderIcons(document);
+      requestAnimationFrame(renderFxLoop);
+    })();
+  </script>
+</body>
+</html>
