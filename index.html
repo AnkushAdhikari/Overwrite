@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>OverPen Web — Draw Over Any App</title>
+  <title>OverPen Notes — Infinite Handwriting Canvas</title>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -52,11 +52,14 @@
     }
 
     /* Backdrop layers inside #world */
-    #paperBackdrop {
-      position: absolute;
-      inset: -1500px;
-      background: #ffffff;
+    #infiniteBg {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+      background-color: #ffffff;
       transition: background-color 220ms ease;
+      will-change: background-position, background-size;
     }
 
     #demoAppLayer {
@@ -287,6 +290,38 @@
       flex-direction: column;
     }
     #moreDrawer.open { transform: translateX(0); }
+
+    #notesDrawer {
+      position: fixed;
+      top: 0;
+      left: 0;
+      bottom: 0;
+      z-index: 56;
+      width: min(330px, 90vw);
+      background: var(--op-surface);
+      border-right: 1px solid var(--op-border);
+      box-shadow: 20px 0 60px rgba(0,0,0,0.5);
+      transform: translateX(-102%);
+      transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+      display: flex;
+      flex-direction: column;
+    }
+    #notesDrawer.open { transform: translateX(0); }
+
+    .note-card {
+      width: 100%;
+      padding: 11px 12px;
+      border-radius: 13px;
+      border: 1px solid rgba(255,255,255,0.08);
+      background: rgba(255,255,255,0.04);
+      cursor: pointer;
+      transition: background-color 140ms ease, border-color 140ms ease;
+    }
+    .note-card:hover { background: rgba(255,255,255,0.08); }
+    .note-card.active {
+      border-color: var(--op-accent);
+      background: var(--op-accent-soft);
+    }
 
     .drawer-row {
       display: flex;
@@ -530,8 +565,8 @@
 
   <!-- Main Viewport -->
   <div id="viewport">
+    <div id="infiniteBg"></div>
     <div id="world">
-      <div id="paperBackdrop"></div>
 
       <!-- Optional Uploaded Image Backdrop -->
       <img id="uploadedImageBackdrop" alt="Uploaded overlay image" />
@@ -596,9 +631,14 @@
   <!-- Top Compact HUD -->
   <div id="topHud">
     <div class="flex items-center gap-2">
+      <button id="notesBtn" class="hud-pill hover:bg-white/15 cursor-pointer" title="Open Notes Library">
+        <i data-lucide="notebook" class="w-3.5 h-3.5" style="color: var(--op-accent)"></i>
+        <span class="hidden sm:inline font-semibold">Notes</span>
+      </button>
       <div class="hud-pill" id="brandPill">
-        <span class="w-2.5 h-2.5 rounded-full" style="background: var(--op-accent)"></span>
-        <span class="font-bold tracking-tight">OverPen</span>
+        <input id="noteTitleInput" type="text" value="Untitled note" aria-label="Note title"
+          class="bg-transparent border-0 outline-none text-xs font-bold tracking-tight w-24 sm:w-36 truncate"
+          style="color: var(--op-text);" />
         <span id="modeBadge" class="text-[11px] opacity-80 px-1.5 py-0.5 rounded bg-white/10">Pen</span>
       </div>
       <div class="safe-mascot" title="Safe theme active">
@@ -787,6 +827,30 @@
 
   <!-- Slide-over More / Settings Drawer with Back Stack -->
   <div id="drawerBackdrop"></div>
+  <aside id="notesDrawer" aria-label="Notes Library">
+    <div class="flex items-center gap-2 p-4 border-b border-white/10">
+      <i data-lucide="notebook" class="w-5 h-5" style="color:var(--op-accent)"></i>
+      <h2 class="text-base font-bold flex-1">Notes</h2>
+      <button id="notesCloseBtn" class="p-2 rounded-xl hover:bg-white/10 cursor-pointer" title="Close notes">
+        <i data-lucide="x" class="w-5 h-5"></i>
+      </button>
+    </div>
+    <div class="p-3 border-b border-white/10 space-y-2.5">
+      <button id="newNoteBtn" class="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-bold cursor-pointer transition" style="background: var(--op-accent); color: var(--op-accent-text);">
+        <i data-lucide="plus" class="w-4 h-4"></i>
+        New Note
+      </button>
+      <div class="flex items-center gap-2 px-3 py-2 rounded-xl bg-white/5 border border-white/10">
+        <i data-lucide="search" class="w-3.5 h-3.5 opacity-60"></i>
+        <input id="noteSearchInput" type="text" placeholder="Search notes..." class="bg-transparent border-0 outline-none text-xs flex-1 text-white placeholder-gray-400" />
+      </div>
+    </div>
+    <div id="notesList" class="flex-1 overflow-y-auto p-3 space-y-2"></div>
+    <div class="p-3 border-t border-white/10 text-[11px] text-gray-400 flex items-center justify-between">
+      <span id="notesCountLabel">1 note</span>
+      <span id="saveStatusLabel">Saved locally</span>
+    </div>
+  </aside>
   <aside id="moreDrawer" aria-label="More and Settings">
     <div class="flex items-center gap-2 p-4 border-b border-white/10">
       <button id="drawerBackBtn" class="p-2 rounded-xl hover:bg-white/10 cursor-pointer hidden" title="Back">
@@ -870,7 +934,11 @@
         'x-circle': '<circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/>',
         'screen-share': '<path d="M13 3H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-3"/><path d="M8 21h8"/><path d="M12 17v4"/><path d="m17 8 5-5"/><path d="M17 3h5v5"/>',
         'image-plus': '<path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7"/><line x1="16" x2="22" y1="5" y2="5"/><line x1="19" x2="19" y1="2" y2="8"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>',
-        'check': '<path d="M20 6 9 17l-5-5"/>'
+        'check': '<path d="M20 6 9 17l-5-5"/>',
+        'notebook': '<path d="M2 6h4"/><path d="M2 10h4"/><path d="M2 14h4"/><path d="M2 18h4"/><rect width="16" height="20" x="4" y="2" rx="2"/><path d="M16 2v20"/>',
+        'plus': '<path d="M5 12h14"/><path d="M12 5v14"/>',
+        'copy': '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+        'search': '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>'
       };
 
       function renderIcons(root = document) {
@@ -962,7 +1030,8 @@
 
       const defaultSettings = {
         paperColor: 'white',
-        showDemoApp: true,
+        showDemoApp: false,
+        bgPattern: 'dots', // blank | dots | grid | lines
         drawingAfterSending: 'keep', // 'keep' | 'hide' | 'clear'
         vibration: true,
         laserDuration: 1.2, // 0.5 - 5.0 in 0.1 steps
@@ -1041,7 +1110,7 @@
       // ---------- DOM Elements ----------
       const viewport = document.getElementById('viewport');
       const world = document.getElementById('world');
-      const paperBackdrop = document.getElementById('paperBackdrop');
+      const infiniteBg = document.getElementById('infiniteBg');
       const demoAppLayer = document.getElementById('demoAppLayer');
       const uploadedImageBackdrop = document.getElementById('uploadedImageBackdrop');
       const screenShareVideo = document.getElementById('screenShareVideo');
@@ -1086,6 +1155,8 @@
       const radialMenu = document.getElementById('radialMenu');
       const radialCenter = document.getElementById('radialCenter');
 
+      const notesDrawer = document.getElementById('notesDrawer');
+      const noteTitleInput = document.getElementById('noteTitleInput');
       const moreDrawer = document.getElementById('moreDrawer');
       const drawerBackdrop = document.getElementById('drawerBackdrop');
       const drawerTitle = document.getElementById('drawerTitle');
@@ -1100,6 +1171,226 @@
       const confirmMessage = document.getElementById('confirmMessage');
       const closedOverlay = document.getElementById('closedOverlay');
       const imageUploadInput = document.getElementById('imageUploadInput');
+
+
+      // ---------- Notes Library (Local Auto-Save) ----------
+      const NOTES_STORAGE_KEY = 'overpen_notes_v1';
+      const ACTIVE_NOTE_KEY = 'overpen_active_note_v1';
+      let notes = [];
+      let activeNoteId = null;
+      let saveNoteTimer = null;
+
+      function createNoteObject(title = 'Untitled note', opts = {}) {
+        return {
+          id: 'n_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+          title,
+          updatedAt: Date.now(),
+          paperColor: opts.paperColor || settings.paperColor || 'white',
+          bgPattern: opts.bgPattern || settings.bgPattern || 'dots',
+          panX: 0,
+          panY: 0,
+          zoom: 1,
+          strokes: opts.strokes || []
+        };
+      }
+
+      function loadNotes() {
+        try {
+          const raw = localStorage.getItem(NOTES_STORAGE_KEY);
+          if (raw) notes = JSON.parse(raw);
+          const savedActive = localStorage.getItem(ACTIVE_NOTE_KEY);
+          if (savedActive && notes.some(n => n.id === savedActive)) activeNoteId = savedActive;
+        } catch (_) { notes = []; }
+        if (!Array.isArray(notes) || notes.length === 0) {
+          const first = createNoteObject('My First Note');
+          notes = [first];
+          activeNoteId = first.id;
+        } else if (!activeNoteId) {
+          activeNoteId = notes[0].id;
+        }
+      }
+
+      function getActiveNote() {
+        return notes.find(n => n.id === activeNoteId) || notes[0];
+      }
+
+      function persistNotes() {
+        try {
+          localStorage.setItem(NOTES_STORAGE_KEY, JSON.stringify(notes));
+          localStorage.setItem(ACTIVE_NOTE_KEY, activeNoteId || '');
+          const lbl = document.getElementById('saveStatusLabel');
+          if (lbl) lbl.textContent = 'Saved';
+        } catch (_) {
+          const lbl = document.getElementById('saveStatusLabel');
+          if (lbl) lbl.textContent = 'Storage full';
+        }
+      }
+
+      function scheduleNoteSave() {
+        const note = getActiveNote();
+        if (!note) return;
+        note.strokes = strokes;
+        note.paperColor = settings.paperColor;
+        note.bgPattern = settings.bgPattern;
+        note.panX = panX;
+        note.panY = panY;
+        note.zoom = zoom;
+        note.updatedAt = Date.now();
+        const lbl = document.getElementById('saveStatusLabel');
+        if (lbl) lbl.textContent = 'Saving...';
+        clearTimeout(saveNoteTimer);
+        saveNoteTimer = setTimeout(() => {
+          persistNotes();
+          if (notesDrawer && notesDrawer.classList.contains('open')) renderNotesList();
+        }, 280);
+      }
+
+      function switchToNote(noteId) {
+        // Save current note immediately first
+        const cur = getActiveNote();
+        if (cur) {
+          cur.strokes = strokes;
+          cur.paperColor = settings.paperColor;
+          cur.bgPattern = settings.bgPattern;
+          cur.panX = panX;
+          cur.panY = panY;
+          cur.zoom = zoom;
+        }
+        const target = notes.find(n => n.id === noteId);
+        if (!target) return;
+        activeNoteId = target.id;
+        strokes = JSON.parse(JSON.stringify(target.strokes || []));
+        let maxId = 0;
+        for (const s of strokes) if ((s.id || 0) > maxId) maxId = s.id;
+        nextStrokeId = maxId + 1;
+        undoStack = [];
+        redoStack = [];
+        selectedStrokeIds.clear();
+        updateLassoBar();
+        settings.paperColor = target.paperColor || 'white';
+        settings.bgPattern = target.bgPattern || 'dots';
+        panX = typeof target.panX === 'number' ? target.panX : 0;
+        panY = typeof target.panY === 'number' ? target.panY : 0;
+        zoom = typeof target.zoom === 'number' ? target.zoom : 1;
+        if (noteTitleInput) noteTitleInput.value = target.title || 'Untitled note';
+        saveSettings();
+        applyPaperAndBackdrop();
+        applyWorldTransform();
+        renderMain(true);
+        persistNotes();
+        renderNotesList();
+      }
+
+      function formatRelativeTime(ts) {
+        const diff = Math.max(0, Date.now() - (ts || 0));
+        const sec = Math.floor(diff / 1000);
+        if (sec < 60) return 'Just now';
+        const min = Math.floor(sec / 60);
+        if (min < 60) return `${min}m ago`;
+        const hr = Math.floor(min / 60);
+        if (hr < 24) return `${hr}h ago`;
+        const d = Math.floor(hr / 24);
+        return `${d}d ago`;
+      }
+
+      function renderNotesList() {
+        const listEl = document.getElementById('notesList');
+        const countEl = document.getElementById('notesCountLabel');
+        const q = (document.getElementById('noteSearchInput')?.value || '').trim().toLowerCase();
+        if (!listEl) return;
+
+        const sorted = [...notes].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+        const filtered = q ? sorted.filter(n => (n.title || '').toLowerCase().includes(q)) : sorted;
+
+        listEl.innerHTML = '';
+        if (countEl) countEl.textContent = `${notes.length} note${notes.length === 1 ? '' : 's'}`;
+
+        if (filtered.length === 0) {
+          listEl.innerHTML = '<div class="text-xs text-gray-400 text-center py-8">No matching notes</div>';
+          return;
+        }
+
+        filtered.forEach(n => {
+          const p = PAPER_COLORS.find(c => c.id === n.paperColor) || PAPER_COLORS[0];
+          const card = document.createElement('div');
+          card.className = 'note-card' + (n.id === activeNoteId ? ' active' : '');
+          const strokeCount = (n.strokes || []).length;
+          card.innerHTML = `
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-2">
+                  <span class="w-2.5 h-2.5 rounded-full shrink-0 border border-black/20" style="background:${p.hex}"></span>
+                  <div class="text-sm font-semibold truncate">${(n.title || 'Untitled note').replace(/</g, '&lt;')}</div>
+                </div>
+                <div class="text-[11px] text-gray-400 mt-1">${strokeCount} stroke${strokeCount === 1 ? '' : 's'} &middot; ${formatRelativeTime(n.updatedAt)}</div>
+              </div>
+              <div class="flex items-center gap-1 shrink-0">
+                <button class="p-1.5 rounded-lg hover:bg-white/15 cursor-pointer dup-note-btn" title="Duplicate">
+                  <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                </button>
+                <button class="p-1.5 rounded-lg hover:bg-rose-500/25 text-rose-300 cursor-pointer del-note-btn" title="Delete">
+                  <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+            </div>
+          `;
+          card.addEventListener('click', () => {
+            switchToNote(n.id);
+            closeNotesDrawer();
+            triggerHaptic(card);
+          });
+          card.querySelector('.dup-note-btn').addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            const copy = createNoteObject((n.title || 'Untitled note') + ' (copy)', {
+              paperColor: n.paperColor,
+              bgPattern: n.bgPattern,
+              strokes: JSON.parse(JSON.stringify(n.strokes || []))
+            });
+            notes.unshift(copy);
+            switchToNote(copy.id);
+            showToast('Note duplicated');
+          });
+          card.querySelector('.del-note-btn').addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            if (notes.length <= 1) {
+              // Keep at least one blank note
+              strokes = [];
+              undoStack = [];
+              redoStack = [];
+              n.strokes = [];
+              n.title = 'Untitled note';
+              if (noteTitleInput) noteTitleInput.value = n.title;
+              renderMain(true);
+              persistNotes();
+              renderNotesList();
+              showToast('Note cleared');
+              return;
+            }
+            notes = notes.filter(item => item.id !== n.id);
+            if (activeNoteId === n.id) {
+              switchToNote(notes[0].id);
+            } else {
+              persistNotes();
+              renderNotesList();
+            }
+            showToast('Note deleted');
+          });
+          listEl.appendChild(card);
+        });
+        renderIcons(listEl);
+      }
+
+      function openNotesDrawer() {
+        closeDrawer();
+        renderNotesList();
+        drawerBackdrop.classList.add('open');
+        notesDrawer.classList.add('open');
+      }
+
+      function closeNotesDrawer() {
+        notesDrawer.classList.remove('open');
+        if (!moreDrawer.classList.contains('open')) drawerBackdrop.classList.remove('open');
+      }
 
       // ---------- Helpers ----------
       function showToast(msg, duration = 2200) {
@@ -1126,6 +1417,7 @@
         undoStack.push(JSON.parse(JSON.stringify(strokes)));
         if (undoStack.length > 50) undoStack.shift();
         redoStack = [];
+        scheduleNoteSave();
       }
 
       function screenToWorld(sx, sy) {
@@ -1135,9 +1427,45 @@
         };
       }
 
+      function updateInfiniteBackground() {
+        const p = PAPER_COLORS.find(c => c.id === settings.paperColor) || PAPER_COLORS[0];
+        if (screenShareStream) {
+          infiniteBg.style.backgroundColor = 'transparent';
+          infiniteBg.style.backgroundImage = 'none';
+          return;
+        }
+        infiniteBg.style.backgroundColor = p.hex;
+        const dark = (p.id === 'black' || p.id === 'darkgreen');
+        const lineCol = dark ? 'rgba(255,255,255,0.12)' : 'rgba(15,23,42,0.11)';
+        const dotCol = dark ? 'rgba(255,255,255,0.22)' : 'rgba(15,23,42,0.18)';
+
+        const baseGap = settings.bgPattern === 'lines' ? 36 : 32;
+        const gap = Math.max(8, baseGap * zoom);
+        const ox = ((panX % gap) + gap) % gap;
+        const oy = ((panY % gap) + gap) % gap;
+
+        if (settings.bgPattern === 'dots') {
+          const r = Math.max(0.8, Math.min(2.2, 1.35 * zoom));
+          infiniteBg.style.backgroundImage = `radial-gradient(${dotCol} ${r}px, transparent ${r}px)`;
+          infiniteBg.style.backgroundSize = `${gap}px ${gap}px`;
+          infiniteBg.style.backgroundPosition = `${ox}px ${oy}px`;
+        } else if (settings.bgPattern === 'grid') {
+          infiniteBg.style.backgroundImage = `linear-gradient(to right, ${lineCol} 1px, transparent 1px), linear-gradient(to bottom, ${lineCol} 1px, transparent 1px)`;
+          infiniteBg.style.backgroundSize = `${gap}px ${gap}px`;
+          infiniteBg.style.backgroundPosition = `${ox}px ${oy}px`;
+        } else if (settings.bgPattern === 'lines') {
+          infiniteBg.style.backgroundImage = `linear-gradient(to bottom, ${lineCol} 1px, transparent 1px)`;
+          infiniteBg.style.backgroundSize = `100% ${gap}px`;
+          infiniteBg.style.backgroundPosition = `0px ${oy}px`;
+        } else {
+          infiniteBg.style.backgroundImage = 'none';
+        }
+      }
+
       function applyWorldTransform() {
         world.style.transform = `translate(${panX}px, ${panY}px) scale(${zoom})`;
         zoomLabel.textContent = `${Math.round(zoom * 100)}%`;
+        updateInfiniteBackground();
         cacheDirty = true;
         scheduleRender();
       }
@@ -1164,12 +1492,7 @@
       }
 
       function applyPaperAndBackdrop() {
-        const p = PAPER_COLORS.find(c => c.id === settings.paperColor) || PAPER_COLORS[0];
-        if (screenShareStream) {
-          paperBackdrop.style.backgroundColor = 'transparent';
-        } else {
-          paperBackdrop.style.backgroundColor = p.hex;
-        }
+        updateInfiniteBackground();
         demoAppLayer.style.display = (!screenShareStream && settings.showDemoApp) ? 'block' : 'none';
       }
 
@@ -2038,6 +2361,7 @@
           if (!scribbleCheckActive) {
             pushUndo();
             strokes.push(activeStroke);
+            scheduleNoteSave();
           } else if (strokes.length === 0) {
             setTool('use-screen', true);
             showToast('Screen empty — switched to Use Screen');
@@ -2086,7 +2410,7 @@
         }
       }
 
-      drawCanvas.addEventListener('pointerup', endPointer);
+      drawCanvas.addEventListener('pointerup', (e) => { endPointer(e); scheduleNoteSave(); });
       drawCanvas.addEventListener('pointercancel', endPointer);
       drawCanvas.addEventListener('contextmenu', e => e.preventDefault());
 
@@ -2445,6 +2769,17 @@
             </div>
 
             <div class="pt-2">
+              <div class="text-xs font-semibold text-gray-300 mb-2">Infinite background pattern</div>
+              <div class="grid grid-cols-4 gap-1.5">
+                ${['blank','dots','grid','lines'].map(pat => `
+                  <button class="py-1.5 rounded-lg text-xs font-semibold cursor-pointer border bg-pat-opt ${settings.bgPattern === pat ? 'border-transparent' : 'border-white/10 bg-white/5'}" data-pat="${pat}" style="${settings.bgPattern === pat ? 'background:var(--op-accent);color:var(--op-accent-text)' : ''}">
+                    ${capitalize(pat)}
+                  </button>
+                `).join('')}
+              </div>
+            </div>
+
+            <div class="pt-2">
               <div class="text-xs font-semibold text-gray-300 mb-2">Paper color (6 colors)</div>
               <div class="grid grid-cols-3 gap-2">${paperGrid}</div>
             </div>
@@ -2467,10 +2802,16 @@
             settings.showDemoApp = !settings.showDemoApp;
             saveSettings(); applyPaperAndBackdrop(); renderDrawer();
           };
+          drawerContent.querySelectorAll('.bg-pat-opt').forEach(btn => {
+            btn.onclick = () => {
+              settings.bgPattern = btn.dataset.pat;
+              saveSettings(); updateInfiniteBackground(); scheduleNoteSave(); triggerHaptic(btn); renderDrawer();
+            };
+          });
           drawerContent.querySelectorAll('.paper-opt').forEach(btn => {
             btn.onclick = () => {
               settings.paperColor = btn.dataset.paper;
-              saveSettings(); applyPaperAndBackdrop(); triggerHaptic(btn); renderDrawer();
+              saveSettings(); applyPaperAndBackdrop(); scheduleNoteSave(); triggerHaptic(btn); renderDrawer();
             };
           });
           drawerContent.querySelector('#copyBookmarkletBtn').onclick = () => copyText(BOOKMARKLET_CODE);
@@ -2706,7 +3047,22 @@
         sendScreen();
       });
       document.getElementById('moreBtn').addEventListener('click', () => openDrawer('root'));
-      drawerBackdrop.addEventListener('click', closeDrawer);
+      drawerBackdrop.addEventListener('click', () => { closeDrawer(); closeNotesDrawer(); });
+      document.getElementById('notesBtn').addEventListener('click', openNotesDrawer);
+      document.getElementById('notesCloseBtn').addEventListener('click', closeNotesDrawer);
+      document.getElementById('newNoteBtn').addEventListener('click', () => {
+        const n = createNoteObject(`Note ${notes.length + 1}`);
+        notes.unshift(n);
+        switchToNote(n.id);
+        closeNotesDrawer();
+        showToast('New note created');
+        triggerHaptic();
+      });
+      document.getElementById('noteSearchInput').addEventListener('input', renderNotesList);
+      noteTitleInput.addEventListener('input', () => {
+        const cur = getActiveNote();
+        if (cur) { cur.title = noteTitleInput.value || 'Untitled note'; scheduleNoteSave(); }
+      });
       document.getElementById('drawerCloseBtn').addEventListener('click', closeDrawer);
       drawerBackBtn.addEventListener('click', popDrawerView);
 
@@ -2851,8 +3207,21 @@
       window.addEventListener('resize', resizeCanvases);
 
       // ---------- Init ----------
+      loadNotes();
+      const _initNote = getActiveNote();
+      if (_initNote) {
+        strokes = JSON.parse(JSON.stringify(_initNote.strokes || []));
+        let _m = 0; for (const s of strokes) if ((s.id || 0) > _m) _m = s.id; nextStrokeId = _m + 1;
+        settings.paperColor = _initNote.paperColor || settings.paperColor;
+        settings.bgPattern = _initNote.bgPattern || settings.bgPattern;
+        panX = typeof _initNote.panX === 'number' ? _initNote.panX : 0;
+        panY = typeof _initNote.panY === 'number' ? _initNote.panY : 0;
+        zoom = typeof _initNote.zoom === 'number' ? _initNote.zoom : 1;
+        if (noteTitleInput) noteTitleInput.value = _initNote.title || 'Untitled note';
+      }
       applyTheme();
       applyPaperAndBackdrop();
+      applyWorldTransform();
       applyToolbarAppearance();
       updateColorDot();
       renderSwatches();
